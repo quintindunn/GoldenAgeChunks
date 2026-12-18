@@ -1,13 +1,15 @@
-use seedmap::{parse_seed, AlphaTerrainGenerator};
+use seedmap::{parse_seed, A104TerrainGenerator};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 
 const INDEX_HTML: &str = include_str!("../web/index.html");
 
 fn main() -> std::io::Result<()> {
-    let listener = TcpListener::bind("127.0.0.1:7878")?;
-    println!("Minecraft Seed Map running at http://127.0.0.1:7878");
-    println!("First milestone: a1.0.1_01 terrain rendering");
+    let port = std::env::var("PORT").unwrap_or_else(|_| "7878".to_string());
+    let address = format!("127.0.0.1:{port}");
+    let listener = TcpListener::bind(&address)?;
+    println!("Minecraft Seed Map running at http://{address}");
+    println!("First milestone: a1.0.4 terrain rendering");
 
     for stream in listener.incoming() {
         match stream {
@@ -45,8 +47,12 @@ fn handle_connection(stream: &mut TcpStream) -> std::io::Result<()> {
             .and_then(|value| value.parse::<u32>().ok())
             .unwrap_or(4)
             .clamp(1, 16);
+        let snow_covered = matches!(
+            parameters.get("snow").map(String::as_str),
+            Some("1") | Some("true")
+        );
         let diameter = radius * 2;
-        let mut generator = AlphaTerrainGenerator::new(seed);
+        let mut generator = A104TerrainGenerator::with_snow_covered(seed, snow_covered);
         let region = generator.generate_region(
             center_x - radius as i32,
             center_z - radius as i32,

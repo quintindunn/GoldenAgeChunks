@@ -1,7 +1,7 @@
 //! Reusable world-generation primitives for the Minecraft seed map.
 //!
 //! The first implementation ports the terrain/noise path from the
-//! `a1.0.1_01` source branch.  It deliberately exposes a library API instead
+//! `a1.0.4` source branch.  It deliberately exposes a library API instead
 //! of making the web viewer the source of truth: future versions and tools can
 //! query chunks directly without going through HTTP.
 
@@ -18,6 +18,7 @@ const BLOCK_WATER_MOVING: u8 = 8;
 const BLOCK_WATER_STILL: u8 = 9;
 const BLOCK_SAND: u8 = 12;
 const BLOCK_GRAVEL: u8 = 13;
+const BLOCK_ICE: u8 = 79;
 
 /// A single top-down map cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,14 +90,15 @@ impl SurfaceRegion {
     }
 }
 
-/// The a1.0.1_01 terrain generator.
+/// The a1.0.4 terrain generator.
 ///
 /// This is intentionally stateful because that mirrors the original Java
 /// implementation's noise-generator ownership.  Each chunk resets the Java
 /// random stream to the chunk-derived seed, making chunk and range queries
 /// deterministic regardless of the order in which they are requested.
-pub struct AlphaTerrainGenerator {
+pub struct A104TerrainGenerator {
     world_seed: i64,
+    snow_covered: bool,
     rand: JavaRandom,
     noise_gen1: NoiseGeneratorOctaves,
     noise_gen2: NoiseGeneratorOctaves,
@@ -107,11 +109,19 @@ pub struct AlphaTerrainGenerator {
     noise_gen7: NoiseGeneratorOctaves,
 }
 
-impl AlphaTerrainGenerator {
+impl A104TerrainGenerator {
     pub fn new(world_seed: i64) -> Self {
+        Self::with_snow_covered(world_seed, false)
+    }
+
+    /// Construct a generator with the world-level snow flag used by a1.0.4.
+    /// New worlds choose this flag outside the chunk generator and save it in
+    /// level.dat, so callers must supply it when reproducing an existing save.
+    pub fn with_snow_covered(world_seed: i64, snow_covered: bool) -> Self {
         let mut rand = JavaRandom::new(world_seed);
         Self {
             world_seed,
+            snow_covered,
             rand: JavaRandom::new(world_seed),
             noise_gen1: NoiseGeneratorOctaves::new(&mut rand, 16),
             noise_gen2: NoiseGeneratorOctaves::new(&mut rand, 16),
@@ -125,6 +135,10 @@ impl AlphaTerrainGenerator {
 
     pub fn world_seed(&self) -> i64 {
         self.world_seed
+    }
+
+    pub fn snow_covered(&self) -> bool {
+        self.snow_covered
     }
 
     pub fn generate_chunk_surface(&mut self, chunk_x: i32, chunk_z: i32) -> ChunkSurface {
@@ -241,7 +255,11 @@ impl AlphaTerrainGenerator {
                                 let local_z = z_segment * 4 + z_step;
                                 let mut block = BLOCK_AIR;
                                 if local_y < 64 {
-                                    block = BLOCK_WATER_STILL;
+                                    block = if self.snow_covered && local_y >= 63 {
+                                        BLOCK_ICE
+                                    } else {
+                                        BLOCK_WATER_STILL
+                                    };
                                 }
                                 if value > 0.0 {
                                     block = BLOCK_STONE;
@@ -474,6 +492,7 @@ fn color_for_block(block_id: u8) -> (u8, u8, u8) {
         BLOCK_STONE => (122, 122, 122),
         BLOCK_BEDROCK => (48, 48, 48),
         BLOCK_WATER_MOVING | BLOCK_WATER_STILL => (61, 119, 202),
+        BLOCK_ICE => (174, 214, 232),
         BLOCK_SAND => (218, 205, 133),
         BLOCK_GRAVEL => (145, 145, 145),
         _ => (20, 20, 20),
@@ -772,8 +791,8 @@ mod tests {
 
     #[test]
     fn chunk_generation_is_deterministic() {
-        let mut first = AlphaTerrainGenerator::new(12345);
-        let mut second = AlphaTerrainGenerator::new(12345);
+        let mut first = A104TerrainGenerator::new(12345);
+        let mut second = A104TerrainGenerator::new(12345);
         assert_eq!(
             first.generate_chunk_surface(0, 0),
             second.generate_chunk_surface(0, 0)
@@ -786,7 +805,7 @@ mod tests {
 
     #[test]
     fn region_query_returns_expected_number_of_cells() {
-        let mut generator = AlphaTerrainGenerator::new(0);
+        let mut generator = A104TerrainGenerator::new(0);
         let region = generator.generate_region(-1, -2, 2, 3);
         assert_eq!(region.cells.len(), 2 * 3 * 16 * 16);
         assert_eq!(region.cells[0].world_x, -16);

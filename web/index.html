@@ -41,7 +41,7 @@
       <label for="seed">Seed</label>
       <input id="seed" value="0" aria-label="World seed">
       <label for="version">Version</label>
-      <select id="version" aria-label="Minecraft version"><option>a1.0.1_01</option></select>
+      <select id="version" aria-label="Minecraft version"><option>a1.0.4</option></select>
       <label for="center-x">Chunk X</label>
       <input id="center-x" class="coordinate" value="0" inputmode="numeric">
       <label for="center-z">Chunk Z</label>
@@ -56,6 +56,7 @@
       <div class="group">
         <label class="check"><input id="grid" type="checkbox" checked> Chunk grid</label>
         <label class="check"><input id="shade" type="checkbox" checked> Height shading</label>
+        <label class="check"><input id="snow" type="checkbox"> Snow-covered world (ice layer)</label>
       </div>
       <div class="group">
         <div id="status">Enter a seed and generate a map.</div>
@@ -68,7 +69,7 @@
           <span class="swatch" style="background:#7a7a7a"></span><span>Stone</span>
         </div>
       </div>
-      <p class="hint">Drag to pan. Scroll to zoom. Coordinates are chunk coordinates. This first milestone renders the a1.0.1_01 terrain surface from the ported Java noise generator.</p>
+      <p class="hint">Drag to pan. Scroll to zoom. Coordinates are chunk coordinates. This first milestone renders the a1.0.4 terrain surface from the ported Java noise generator.</p>
     </aside>
   </main>
   <script>
@@ -81,6 +82,7 @@
     const centerZInput = document.getElementById('center-z');
     const gridInput = document.getElementById('grid');
     const shadeInput = document.getElementById('shade');
+    const snowInput = document.getElementById('snow');
     let region = null;
     let zoom = 3;
     let offsetX = 0;
@@ -96,7 +98,7 @@
     }
 
     function color(cell) {
-      const colors = { 1: [122, 122, 122], 2: [91, 163, 72], 3: [134, 96, 67], 7: [48, 48, 48], 8: [61, 119, 202], 9: [61, 119, 202], 12: [218, 205, 133], 13: [145, 145, 145] };
+      const colors = { 1: [122, 122, 122], 2: [91, 163, 72], 3: [134, 96, 67], 7: [48, 48, 48], 8: [61, 119, 202], 9: [61, 119, 202], 12: [218, 205, 133], 13: [145, 145, 145], 79: [174, 214, 232] };
       const base = colors[cell.b] || [20, 20, 20];
       const shade = shadeInput.checked ? 0.72 + (cell.h / 127) * 0.42 : 1;
       return `rgb(${Math.min(255, base[0] * shade)}, ${Math.min(255, base[1] * shade)}, ${Math.min(255, base[2] * shade)})`;
@@ -135,7 +137,7 @@
       const centerX = Number.parseInt(centerXInput.value, 10) || 0;
       const centerZ = Number.parseInt(centerZInput.value, 10) || 0;
       status.textContent = 'Generating visible chunks…';
-      const query = new URLSearchParams({ seed: seedInput.value, x: centerX, z: centerZ, radius: 4 });
+      const query = new URLSearchParams({ seed: seedInput.value, x: centerX, z: centerZ, radius: 4, snow: snowInput.checked ? '1' : '0' });
       try {
         const response = await fetch(`/map?${query}`);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -151,6 +153,7 @@
     document.getElementById('generate').addEventListener('click', generate);
     seedInput.addEventListener('keydown', event => { if (event.key === 'Enter') generate(); });
     [gridInput, shadeInput].forEach(input => input.addEventListener('change', draw));
+    snowInput.addEventListener('change', generate);
     window.addEventListener('resize', resize);
     canvas.addEventListener('mousedown', event => { drag = { x: event.clientX, z: event.clientY, offsetX, offsetZ }; canvas.classList.add('dragging'); });
     window.addEventListener('mouseup', () => { drag = null; canvas.classList.remove('dragging'); });
@@ -169,4 +172,3 @@
   </script>
 </body>
 </html>
-
