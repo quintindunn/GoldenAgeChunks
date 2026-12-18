@@ -1,0 +1,113 @@
+use seedmap::{parse_seed, AlphaTerrainGenerator};
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+
+const INDEX_HTML: &str = include_str!("../web/index.html");
+
+fn main() -> std::io::Result<()> {
+    let listener = TcpListener::bind("127.0.0.1:7878")?;
+    println!("Minecraft Seed Map running at http://127.0.0.1:7878");
+    println!("First milestone: a1.0.1_01 terrain rendering");
+
+    for stream in listener.incoming() {
+        match stream {
+            Ok(mut stream) => {
+                if let Err(error) = handle_connection(&mut stream) {
+                    eprintln!("request failed: {error}");
+                }
+            }
+            Err(error) => eprintln!("connection failed: {error}"),
+        }
+    }
+    Ok(())
+}
+
+fn handle_connection(stream: &mut TcpStream) -> std::io::Result<()> {
+    let mut buffer = [0u8; 8192];
+    let bytes_read = stream.read(&mut buffer)?;
+    let request = String::from_utf8_lossy(&buffer[..bytes_read]);
+    let request_line = request.lines().next().unwrap_or_default();
+    let path = request_line.split_whitespace().nth(1).unwrap_or("/");
+
+    if let Some(query) = path.strip_prefix("/map?") {
+        let parameters = query_parameters(query);
+        let seed = parse_seed(parameters.get("seed").map(String::as_str).unwrap_or("0"));
+        let center_x = parameters
+            .get("x")
+            .and_then(|value| value.parse::<i32>().ok())
+            .unwrap_or(0);
+        let center_z = parameters
+            .get("z")
+            .and_then(|value| value.parse::<i32>().ok())
+            .unwrap_or(0);
+        let radius = parameters
+            .get("radius")
+            .and_then(|value| value.parse::<u32>().ok())
+            .unwrap_or(4)
+            .clamp(1, 16);
+        let diameter = radius * 2;
+        let mut generator = AlphaTerrainGenerator::new(seed);
+        let region = generator.generate_region(
+            center_x - radius as i32,
+            center_z - radius as i32,
+            diameter,
+            diameter,
+        );
+        return write_response(stream, "application/json; charset=utf-8", &region.to_json());
+    }
+
+    write_response(stream, "text/html; charset=utf-8", INDEX_HTML)
+}
+
+fn query_parameters(query: &str) -> std::collections::HashMap<String, String> {
+    query
+        .split('&')
+        .filter_map(|pair| {
+            let (key, value) = pair.split_once('=')?;
+            Some((key.to_string(), percent_decode(value)))
+        })
+        .collect()
+}
+
+fn percent_decode(value: &str) -> String {
+    let mut decoded = String::with_capacity(value.len());
+    let bytes = value.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            let high = hex_value(bytes[index + 1]);
+            let low = hex_value(bytes[index + 2]);
+            if let (Some(high), Some(low)) = (high, low) {
+                decoded.push((high * 16 + low) as char);
+                index += 3;
+                continue;
+            }
+        }
+        decoded.push(if bytes[index] == b'+' {
+            ' '
+        } else {
+            bytes[index] as char
+        });
+        index += 1;
+    }
+    decoded
+}
+
+fn hex_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn write_response(stream: &mut TcpStream, content_type: &str, body: &str) -> std::io::Result<()> {
+    let header = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    stream.write_all(header.as_bytes())?;
+    stream.write_all(body.as_bytes())?;
+    stream.flush()
+}

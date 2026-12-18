@@ -1,0 +1,795 @@
+//! Reusable world-generation primitives for the Minecraft seed map.
+//!
+//! The first implementation ports the terrain/noise path from the
+//! `a1.0.1_01` source branch.  It deliberately exposes a library API instead
+//! of making the web viewer the source of truth: future versions and tools can
+//! query chunks directly without going through HTTP.
+
+const CHUNK_SIZE: usize = 16;
+const WORLD_HEIGHT: usize = 128;
+const BLOCKS_PER_CHUNK: usize = CHUNK_SIZE * CHUNK_SIZE * WORLD_HEIGHT;
+
+const BLOCK_AIR: u8 = 0;
+const BLOCK_STONE: u8 = 1;
+const BLOCK_GRASS: u8 = 2;
+const BLOCK_DIRT: u8 = 3;
+const BLOCK_BEDROCK: u8 = 7;
+const BLOCK_WATER_MOVING: u8 = 8;
+const BLOCK_WATER_STILL: u8 = 9;
+const BLOCK_SAND: u8 = 12;
+const BLOCK_GRAVEL: u8 = 13;
+
+/// A single top-down map cell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SurfaceCell {
+    pub world_x: i32,
+    pub world_z: i32,
+    pub height: u8,
+    pub block_id: u8,
+}
+
+/// The generated surface of one 16×16 chunk.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChunkSurface {
+    pub chunk_x: i32,
+    pub chunk_z: i32,
+    pub cells: Vec<SurfaceCell>,
+}
+
+/// A rectangular chunk-range query result.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SurfaceRegion {
+    pub min_chunk_x: i32,
+    pub min_chunk_z: i32,
+    pub width_chunks: u32,
+    pub depth_chunks: u32,
+    pub cells: Vec<SurfaceCell>,
+}
+
+impl SurfaceRegion {
+    pub fn width_blocks(&self) -> u32 {
+        self.width_chunks * CHUNK_SIZE as u32
+    }
+
+    pub fn depth_blocks(&self) -> u32 {
+        self.depth_chunks * CHUNK_SIZE as u32
+    }
+
+    /// Serialize the region for the small local viewer without adding a
+    /// dependency to the generation library.
+    pub fn to_json(&self) -> String {
+        let mut output = String::with_capacity(self.cells.len() * 20 + 100);
+        output.push_str("{\"min_x\":");
+        output.push_str(&self.min_chunk_x.to_string());
+        output.push_str(",\"min_z\":");
+        output.push_str(&self.min_chunk_z.to_string());
+        output.push_str(",\"width\":");
+        output.push_str(&self.width_blocks().to_string());
+        output.push_str(",\"depth\":");
+        output.push_str(&self.depth_blocks().to_string());
+        output.push_str(",\"cells\":[");
+
+        for (index, cell) in self.cells.iter().enumerate() {
+            if index != 0 {
+                output.push(',');
+            }
+            output.push_str("{\"x\":");
+            output.push_str(&cell.world_x.to_string());
+            output.push_str(",\"z\":");
+            output.push_str(&cell.world_z.to_string());
+            output.push_str(",\"h\":");
+            output.push_str(&cell.height.to_string());
+            output.push_str(",\"b\":");
+            output.push_str(&cell.block_id.to_string());
+            output.push('}');
+        }
+
+        output.push_str("]}");
+        output
+    }
+}
+
+/// The a1.0.1_01 terrain generator.
+///
+/// This is intentionally stateful because that mirrors the original Java
+/// implementation's noise-generator ownership.  Each chunk resets the Java
+/// random stream to the chunk-derived seed, making chunk and range queries
+/// deterministic regardless of the order in which they are requested.
+pub struct AlphaTerrainGenerator {
+    world_seed: i64,
+    rand: JavaRandom,
+    noise_gen1: NoiseGeneratorOctaves,
+    noise_gen2: NoiseGeneratorOctaves,
+    noise_gen3: NoiseGeneratorOctaves,
+    noise_gen4: NoiseGeneratorOctaves,
+    noise_gen5: NoiseGeneratorOctaves,
+    noise_gen6: NoiseGeneratorOctaves,
+    noise_gen7: NoiseGeneratorOctaves,
+}
+
+impl AlphaTerrainGenerator {
+    pub fn new(world_seed: i64) -> Self {
+        let mut rand = JavaRandom::new(world_seed);
+        Self {
+            world_seed,
+            rand: JavaRandom::new(world_seed),
+            noise_gen1: NoiseGeneratorOctaves::new(&mut rand, 16),
+            noise_gen2: NoiseGeneratorOctaves::new(&mut rand, 16),
+            noise_gen3: NoiseGeneratorOctaves::new(&mut rand, 8),
+            noise_gen4: NoiseGeneratorOctaves::new(&mut rand, 4),
+            noise_gen5: NoiseGeneratorOctaves::new(&mut rand, 4),
+            noise_gen6: NoiseGeneratorOctaves::new(&mut rand, 10),
+            noise_gen7: NoiseGeneratorOctaves::new(&mut rand, 16),
+        }
+    }
+
+    pub fn world_seed(&self) -> i64 {
+        self.world_seed
+    }
+
+    pub fn generate_chunk_surface(&mut self, chunk_x: i32, chunk_z: i32) -> ChunkSurface {
+        self.rand.set_seed(
+            (chunk_x as i64)
+                .wrapping_mul(341_873_128_712)
+                .wrapping_add((chunk_z as i64).wrapping_mul(132_897_987_541)),
+        );
+
+        let mut blocks = vec![BLOCK_AIR; BLOCKS_PER_CHUNK];
+        self.generate_terrain(chunk_x, chunk_z, &mut blocks);
+        self.replace_surface_blocks(chunk_x, chunk_z, &mut blocks);
+
+        let mut cells = Vec::with_capacity(CHUNK_SIZE * CHUNK_SIZE);
+        for local_z in 0..CHUNK_SIZE {
+            for local_x in 0..CHUNK_SIZE {
+                let mut height = 0;
+                let mut block_id = BLOCK_AIR;
+                for y in (0..WORLD_HEIGHT).rev() {
+                    let block = blocks[block_index(local_x, y, local_z)];
+                    if block != BLOCK_AIR {
+                        height = y as u8;
+                        block_id = block;
+                        break;
+                    }
+                }
+
+                cells.push(SurfaceCell {
+                    world_x: chunk_x * CHUNK_SIZE as i32 + local_x as i32,
+                    world_z: chunk_z * CHUNK_SIZE as i32 + local_z as i32,
+                    height,
+                    block_id,
+                });
+            }
+        }
+
+        ChunkSurface {
+            chunk_x,
+            chunk_z,
+            cells,
+        }
+    }
+
+    pub fn generate_region(
+        &mut self,
+        min_chunk_x: i32,
+        min_chunk_z: i32,
+        width_chunks: u32,
+        depth_chunks: u32,
+    ) -> SurfaceRegion {
+        let width_chunks = width_chunks.clamp(1, 64);
+        let depth_chunks = depth_chunks.clamp(1, 64);
+        let mut cells = Vec::with_capacity(
+            width_chunks as usize * depth_chunks as usize * CHUNK_SIZE * CHUNK_SIZE,
+        );
+
+        for chunk_z in 0..depth_chunks {
+            for chunk_x in 0..width_chunks {
+                cells.extend(
+                    self.generate_chunk_surface(
+                        min_chunk_x + chunk_x as i32,
+                        min_chunk_z + chunk_z as i32,
+                    )
+                    .cells,
+                );
+            }
+        }
+
+        SurfaceRegion {
+            min_chunk_x,
+            min_chunk_z,
+            width_chunks,
+            depth_chunks,
+            cells,
+        }
+    }
+
+    fn generate_terrain(&mut self, chunk_x: i32, chunk_z: i32, blocks: &mut [u8]) {
+        let x_size = 5;
+        let y_size = 17;
+        let z_size = 5;
+        let noise =
+            self.initialize_noise_field(chunk_x * 4, 0, chunk_z * 4, x_size, y_size, z_size);
+
+        for x_segment in 0..4 {
+            for z_segment in 0..4 {
+                for y_segment in 0..16 {
+                    let index = |x: usize, z: usize, y: usize| (x * z_size + z) * y_size + y;
+                    let mut n000 = noise[index(x_segment, z_segment, y_segment)];
+                    let mut n001 = noise[index(x_segment, z_segment + 1, y_segment)];
+                    let mut n100 = noise[index(x_segment + 1, z_segment, y_segment)];
+                    let mut n101 = noise[index(x_segment + 1, z_segment + 1, y_segment)];
+                    let n000_delta =
+                        (noise[index(x_segment, z_segment, y_segment + 1)] - n000) * 0.125;
+                    let n001_delta =
+                        (noise[index(x_segment, z_segment + 1, y_segment + 1)] - n001) * 0.125;
+                    let n100_delta =
+                        (noise[index(x_segment + 1, z_segment, y_segment + 1)] - n100) * 0.125;
+                    let n101_delta =
+                        (noise[index(x_segment + 1, z_segment + 1, y_segment + 1)] - n101) * 0.125;
+
+                    for y_step in 0..8 {
+                        let mut z00 = n000;
+                        let mut z01 = n001;
+                        let z00_delta = (n100 - n000) * 0.25;
+                        let z01_delta = (n101 - n001) * 0.25;
+
+                        for x_step in 0..4 {
+                            let mut value = z00;
+                            let value_delta = (z01 - z00) * 0.25;
+                            for z_step in 0..4 {
+                                let local_x = x_segment * 4 + x_step;
+                                let local_y = y_segment * 8 + y_step;
+                                let local_z = z_segment * 4 + z_step;
+                                let mut block = BLOCK_AIR;
+                                if local_y < 64 {
+                                    block = BLOCK_WATER_STILL;
+                                }
+                                if value > 0.0 {
+                                    block = BLOCK_STONE;
+                                }
+                                blocks[block_index(local_x, local_y, local_z)] = block;
+                                value += value_delta;
+                            }
+                            z00 += z00_delta;
+                            z01 += z01_delta;
+                        }
+
+                        n000 += n000_delta;
+                        n001 += n001_delta;
+                        n100 += n100_delta;
+                        n101 += n101_delta;
+                    }
+                }
+            }
+        }
+    }
+
+    fn replace_surface_blocks(&mut self, chunk_x: i32, chunk_z: i32, blocks: &mut [u8]) {
+        let sand_noise = self.noise_gen4.generate_noise_octaves(
+            chunk_x as f64 * 16.0,
+            chunk_z as f64 * 16.0,
+            0.0,
+            16,
+            16,
+            1,
+            1.0 / 32.0,
+            1.0 / 32.0,
+            1.0,
+        );
+        let gravel_noise = self.noise_gen4.generate_noise_octaves(
+            chunk_z as f64 * 16.0,
+            109.0134,
+            chunk_x as f64 * 16.0,
+            16,
+            1,
+            16,
+            1.0 / 32.0,
+            1.0,
+            1.0 / 32.0,
+        );
+        let stone_noise = self.noise_gen5.generate_noise_octaves(
+            chunk_x as f64 * 16.0,
+            chunk_z as f64 * 16.0,
+            0.0,
+            16,
+            16,
+            1,
+            1.0 / 16.0,
+            1.0 / 16.0,
+            1.0 / 16.0,
+        );
+
+        for local_x in 0..16 {
+            for local_z in 0..16 {
+                let noise_index = local_x + local_z * 16;
+                let sand = sand_noise[noise_index] + self.rand.next_double() * 0.2 > 0.0;
+                let gravel = gravel_noise[noise_index] + self.rand.next_double() * 0.2 > 3.0;
+                let depth =
+                    (stone_noise[noise_index] / 3.0 + 3.0 + self.rand.next_double() * 0.25) as i32;
+                let mut remaining = -1;
+                let mut top_block = BLOCK_GRASS;
+                let mut filler_block = BLOCK_DIRT;
+
+                for y in (0..128).rev() {
+                    let index = block_index(local_x, y, local_z);
+                    if y as i32 <= self.rand.next_int(6) - 1 {
+                        blocks[index] = BLOCK_BEDROCK;
+                    } else {
+                        let block = blocks[index];
+                        if block == BLOCK_AIR {
+                            remaining = -1;
+                        } else if block == BLOCK_STONE && remaining == -1 {
+                            if depth <= 0 {
+                                top_block = BLOCK_AIR;
+                                filler_block = BLOCK_STONE;
+                            } else if (60..=65).contains(&y) {
+                                top_block = BLOCK_GRASS;
+                                filler_block = BLOCK_DIRT;
+                                if gravel {
+                                    top_block = BLOCK_AIR;
+                                    filler_block = BLOCK_GRAVEL;
+                                }
+                                if sand {
+                                    top_block = BLOCK_SAND;
+                                    filler_block = BLOCK_SAND;
+                                }
+                            }
+
+                            if y < 64 && top_block == BLOCK_AIR {
+                                top_block = BLOCK_WATER_STILL;
+                            }
+                            remaining = depth;
+                            blocks[index] = if y >= 63 { top_block } else { filler_block };
+                        } else if block == BLOCK_STONE && remaining > 0 {
+                            remaining -= 1;
+                            blocks[index] = filler_block;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn initialize_noise_field(
+        &mut self,
+        x: i32,
+        y: i32,
+        z: i32,
+        x_size: usize,
+        y_size: usize,
+        z_size: usize,
+    ) -> Vec<f64> {
+        let noise6 = self.noise_gen6.generate_noise_octaves(
+            x as f64, y as f64, z as f64, x_size, 1, z_size, 1.0, 0.0, 1.0,
+        );
+        let noise7 = self.noise_gen7.generate_noise_octaves(
+            x as f64, y as f64, z as f64, x_size, 1, z_size, 100.0, 0.0, 100.0,
+        );
+        let noise3 = self.noise_gen3.generate_noise_octaves(
+            x as f64,
+            y as f64,
+            z as f64,
+            x_size,
+            y_size,
+            z_size,
+            684.412 / 80.0,
+            684.412 / 160.0,
+            684.412 / 80.0,
+        );
+        let noise1 = self.noise_gen1.generate_noise_octaves(
+            x as f64, y as f64, z as f64, x_size, y_size, z_size, 684.412, 684.412, 684.412,
+        );
+        let noise2 = self.noise_gen2.generate_noise_octaves(
+            x as f64, y as f64, z as f64, x_size, y_size, z_size, 684.412, 684.412, 684.412,
+        );
+
+        let mut result = vec![0.0; x_size * y_size * z_size];
+        let mut noise_index = 0;
+        let mut field_index = 0;
+        for _ in 0..x_size {
+            for _ in 0..z_size {
+                let mut scale = (noise6[noise_index] + 256.0) / 512.0;
+                if scale > 1.0 {
+                    scale = 1.0;
+                }
+
+                let mut variation = noise7[noise_index] / 8000.0;
+                if variation < 0.0 {
+                    variation = -variation;
+                }
+                variation = variation * 3.0 - 3.0;
+                if variation < 0.0 {
+                    variation /= 2.0;
+                    if variation < -1.0 {
+                        variation = -1.0;
+                    }
+                    variation /= 1.4;
+                    variation /= 2.0;
+                    scale = 0.0;
+                } else {
+                    if variation > 1.0 {
+                        variation = 1.0;
+                    }
+                    variation /= 6.0;
+                }
+
+                scale += 0.5;
+                variation = variation * y_size as f64 / 16.0;
+                let center = y_size as f64 / 2.0 + variation * 4.0;
+                noise_index += 1;
+
+                for y_index in 0..y_size {
+                    let mut offset = (y_index as f64 - center) * 12.0 / scale;
+                    if offset < 0.0 {
+                        offset *= 4.0;
+                    }
+
+                    let lower = noise1[field_index] / 512.0;
+                    let upper = noise2[field_index] / 512.0;
+                    let blend = (noise3[field_index] / 10.0 + 1.0) / 2.0;
+                    let mut density = if blend < 0.0 {
+                        lower
+                    } else if blend > 1.0 {
+                        upper
+                    } else {
+                        lower + (upper - lower) * blend
+                    };
+                    density -= offset;
+
+                    if y_index > y_size - 4 {
+                        let edge = (y_index - (y_size - 4)) as f64 / 3.0;
+                        density = density * (1.0 - edge) + -10.0 * edge;
+                    }
+                    result[field_index] = density;
+                    field_index += 1;
+                }
+            }
+        }
+        result
+    }
+}
+
+fn block_index(x: usize, y: usize, z: usize) -> usize {
+    (x << 11) | (z << 7) | y
+}
+
+/// Parse a Minecraft-style seed field. Numeric values are preserved; text
+/// seeds use Java's String.hashCode, matching the old client behavior.
+pub fn parse_seed(input: &str) -> i64 {
+    let trimmed = input.trim();
+    if let Ok(seed) = trimmed.parse::<i64>() {
+        return seed;
+    }
+
+    let mut hash: i32 = 0;
+    for unit in trimmed.encode_utf16() {
+        hash = hash.wrapping_mul(31).wrapping_add(unit as i32);
+    }
+    hash as i64
+}
+
+fn color_for_block(block_id: u8) -> (u8, u8, u8) {
+    match block_id {
+        BLOCK_GRASS => (91, 163, 72),
+        BLOCK_DIRT => (134, 96, 67),
+        BLOCK_STONE => (122, 122, 122),
+        BLOCK_BEDROCK => (48, 48, 48),
+        BLOCK_WATER_MOVING | BLOCK_WATER_STILL => (61, 119, 202),
+        BLOCK_SAND => (218, 205, 133),
+        BLOCK_GRAVEL => (145, 145, 145),
+        _ => (20, 20, 20),
+    }
+}
+
+pub fn block_color(block_id: u8, height: u8, shaded: bool) -> (u8, u8, u8) {
+    let (red, green, blue) = color_for_block(block_id);
+    if !shaded {
+        return (red, green, blue);
+    }
+    let shade = 0.72 + (height as f32 / 127.0) * 0.42;
+    (
+        ((red as f32 * shade).min(255.0)) as u8,
+        ((green as f32 * shade).min(255.0)) as u8,
+        ((blue as f32 * shade).min(255.0)) as u8,
+    )
+}
+
+struct NoiseGeneratorOctaves {
+    generators: Vec<NoiseGeneratorPerlin>,
+}
+
+impl NoiseGeneratorOctaves {
+    fn new(rand: &mut JavaRandom, octaves: usize) -> Self {
+        let mut generators = Vec::with_capacity(octaves);
+        for _ in 0..octaves {
+            generators.push(NoiseGeneratorPerlin::new(rand));
+        }
+        Self { generators }
+    }
+
+    fn generate_noise_octaves(
+        &mut self,
+        x: f64,
+        y: f64,
+        z: f64,
+        x_size: usize,
+        y_size: usize,
+        z_size: usize,
+        x_scale: f64,
+        y_scale: f64,
+        z_scale: f64,
+    ) -> Vec<f64> {
+        let mut result = vec![0.0; x_size * y_size * z_size];
+        let mut amplitude = 1.0;
+        for generator in &self.generators {
+            generator.populate_noise_array(
+                &mut result,
+                x,
+                y,
+                z,
+                x_size,
+                y_size,
+                z_size,
+                x_scale * amplitude,
+                y_scale * amplitude,
+                z_scale * amplitude,
+                amplitude,
+            );
+            amplitude /= 2.0;
+        }
+        result
+    }
+}
+
+struct NoiseGeneratorPerlin {
+    permutations: [i32; 512],
+    x_coord: f64,
+    y_coord: f64,
+    z_coord: f64,
+}
+
+impl NoiseGeneratorPerlin {
+    fn new(rand: &mut JavaRandom) -> Self {
+        let mut permutations = [0; 512];
+        for (index, value) in permutations.iter_mut().take(256).enumerate() {
+            *value = index as i32;
+        }
+        let x_coord = rand.next_double() * 256.0;
+        let y_coord = rand.next_double() * 256.0;
+        let z_coord = rand.next_double() * 256.0;
+        for index in 0..256 {
+            let swap_index = index + rand.next_int(256 - index as i32) as usize;
+            permutations.swap(index, swap_index);
+            permutations[index + 256] = permutations[index];
+        }
+        Self {
+            permutations,
+            x_coord,
+            y_coord,
+            z_coord,
+        }
+    }
+
+    fn populate_noise_array(
+        &self,
+        result: &mut [f64],
+        x: f64,
+        y: f64,
+        z: f64,
+        x_size: usize,
+        y_size: usize,
+        z_size: usize,
+        x_scale: f64,
+        y_scale: f64,
+        z_scale: f64,
+        amplitude: f64,
+    ) {
+        let inverse_amplitude = 1.0 / amplitude;
+        let mut index = 0;
+        let mut previous_y = -1;
+        let mut x0 = 0.0;
+        let mut x1 = 0.0;
+        let mut x2 = 0.0;
+        let mut x3 = 0.0;
+
+        for x_index in 0..x_size {
+            let x_coord = (x + x_index as f64) * x_scale + self.x_coord;
+            let x_floor = x_coord.floor() as i32;
+            let x_hash = x_floor & 255;
+            let x_fraction = x_coord - x_floor as f64;
+            let x_fade = fade(x_fraction);
+
+            for z_index in 0..z_size {
+                let z_coord = (z + z_index as f64) * z_scale + self.z_coord;
+                let z_floor = z_coord.floor() as i32;
+                let z_hash = z_floor & 255;
+                let z_fraction = z_coord - z_floor as f64;
+                let z_fade = fade(z_fraction);
+
+                for y_index in 0..y_size {
+                    let y_coord = (y + y_index as f64) * y_scale + self.y_coord;
+                    let y_floor = y_coord.floor() as i32;
+                    let y_hash = y_floor & 255;
+                    let y_fraction = y_coord - y_floor as f64;
+                    let y_fade = fade(y_fraction);
+
+                    if y_index == 0 || y_hash != previous_y {
+                        previous_y = y_hash;
+                        let a = self.permutations[x_hash as usize] + y_hash;
+                        let b = self.permutations[a as usize] + z_hash;
+                        let c = self.permutations[a as usize + 1] + z_hash;
+                        let d = self.permutations[(x_hash + 1) as usize] + y_hash;
+                        let e = self.permutations[d as usize] + z_hash;
+                        let f = self.permutations[d as usize + 1] + z_hash;
+                        x0 = lerp(
+                            x_fade,
+                            grad(
+                                self.permutations[b as usize],
+                                x_fraction,
+                                y_fraction,
+                                z_fraction,
+                            ),
+                            grad(
+                                self.permutations[e as usize],
+                                x_fraction - 1.0,
+                                y_fraction,
+                                z_fraction,
+                            ),
+                        );
+                        x1 = lerp(
+                            x_fade,
+                            grad(
+                                self.permutations[c as usize],
+                                x_fraction,
+                                y_fraction - 1.0,
+                                z_fraction,
+                            ),
+                            grad(
+                                self.permutations[f as usize],
+                                x_fraction - 1.0,
+                                y_fraction - 1.0,
+                                z_fraction,
+                            ),
+                        );
+                        x2 = lerp(
+                            x_fade,
+                            grad(
+                                self.permutations[b as usize + 1],
+                                x_fraction,
+                                y_fraction,
+                                z_fraction - 1.0,
+                            ),
+                            grad(
+                                self.permutations[e as usize + 1],
+                                x_fraction - 1.0,
+                                y_fraction,
+                                z_fraction - 1.0,
+                            ),
+                        );
+                        x3 = lerp(
+                            x_fade,
+                            grad(
+                                self.permutations[c as usize + 1],
+                                x_fraction,
+                                y_fraction - 1.0,
+                                z_fraction - 1.0,
+                            ),
+                            grad(
+                                self.permutations[f as usize + 1],
+                                x_fraction - 1.0,
+                                y_fraction - 1.0,
+                                z_fraction - 1.0,
+                            ),
+                        );
+                    }
+
+                    let y0 = lerp(y_fade, x0, x1);
+                    let y1 = lerp(y_fade, x2, x3);
+                    result[index] += lerp(z_fade, y0, y1) * inverse_amplitude;
+                    index += 1;
+                }
+            }
+        }
+    }
+}
+
+fn fade(value: f64) -> f64 {
+    value * value * value * (value * (value * 6.0 - 15.0) + 10.0)
+}
+
+fn lerp(amount: f64, start: f64, end: f64) -> f64 {
+    start + amount * (end - start)
+}
+
+fn grad(hash: i32, x: f64, y: f64, z: f64) -> f64 {
+    let value = hash & 15;
+    let first = if value < 8 { x } else { y };
+    let second = if value < 4 {
+        y
+    } else if value != 12 && value != 14 {
+        z
+    } else {
+        x
+    };
+    (if value & 1 == 0 { first } else { -first }) + if value & 2 == 0 { second } else { -second }
+}
+
+struct JavaRandom {
+    seed: u64,
+}
+
+impl JavaRandom {
+    fn new(seed: i64) -> Self {
+        let mut random = Self { seed: 0 };
+        random.set_seed(seed);
+        random
+    }
+
+    fn set_seed(&mut self, seed: i64) {
+        self.seed = ((seed as u64) ^ 0x5DEECE66D) & ((1u64 << 48) - 1);
+    }
+
+    fn next(&mut self, bits: u32) -> i32 {
+        self.seed = (self.seed.wrapping_mul(0x5DEECE66D).wrapping_add(0xB)) & ((1u64 << 48) - 1);
+        (self.seed >> (48 - bits)) as i32
+    }
+
+    fn next_int(&mut self, bound: i32) -> i32 {
+        assert!(bound > 0);
+        if bound & (bound - 1) == 0 {
+            return ((bound as i64 * self.next(31) as i64) >> 31) as i32;
+        }
+        loop {
+            let bits = self.next(31);
+            let value = bits % bound;
+            if bits - value + (bound - 1) >= 0 {
+                return value;
+            }
+        }
+    }
+
+    fn next_double(&mut self) -> f64 {
+        let high = self.next(26) as u64;
+        let low = self.next(27) as u64;
+        ((high << 27) + low) as f64 / (1u64 << 53) as f64
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn java_random_matches_known_value() {
+        let mut random = JavaRandom::new(0);
+        assert_eq!(random.next(32), -1_155_484_576);
+    }
+
+    #[test]
+    fn text_seed_uses_java_hash_code() {
+        assert_eq!(parse_seed("hello"), 99_162_322);
+        assert_eq!(parse_seed("12345"), 12_345);
+    }
+
+    #[test]
+    fn chunk_generation_is_deterministic() {
+        let mut first = AlphaTerrainGenerator::new(12345);
+        let mut second = AlphaTerrainGenerator::new(12345);
+        assert_eq!(
+            first.generate_chunk_surface(0, 0),
+            second.generate_chunk_surface(0, 0)
+        );
+        assert_ne!(
+            first.generate_chunk_surface(0, 0),
+            first.generate_chunk_surface(1, 0)
+        );
+    }
+
+    #[test]
+    fn region_query_returns_expected_number_of_cells() {
+        let mut generator = AlphaTerrainGenerator::new(0);
+        let region = generator.generate_region(-1, -2, 2, 3);
+        assert_eq!(region.cells.len(), 2 * 3 * 16 * 16);
+        assert_eq!(region.cells[0].world_x, -16);
+        assert_eq!(region.cells[0].world_z, -32);
+    }
+}

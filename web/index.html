@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Minecraft Seed Map</title>
+  <style>
+    :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: #11151b; color: #e8edf2; }
+    header { display: flex; align-items: center; gap: 18px; padding: 14px 20px; border-bottom: 1px solid #2b333d; background: #171d25; }
+    h1 { font-size: 18px; margin: 0; white-space: nowrap; }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1; }
+    label { color: #aab5c1; font-size: 12px; }
+    input, select, button { border: 1px solid #3a4654; border-radius: 6px; background: #202934; color: #eef3f7; padding: 8px 10px; font: inherit; }
+    input { width: 150px; }
+    input.coordinate { width: 80px; }
+    button { cursor: pointer; background: #3d73b9; border-color: #5189d0; font-weight: 650; }
+    button:hover { background: #4e86cd; }
+    main { display: grid; grid-template-columns: 1fr 245px; height: calc(100vh - 62px); min-height: 450px; }
+    #viewport { position: relative; overflow: hidden; background: #0b0f14; }
+    canvas { display: block; width: 100%; height: 100%; cursor: grab; image-rendering: pixelated; }
+    canvas.dragging { cursor: grabbing; }
+    aside { padding: 18px; border-left: 1px solid #2b333d; background: #171d25; }
+    aside h2 { margin: 0 0 16px; font-size: 14px; }
+    .group { padding: 12px 0; border-top: 1px solid #2b333d; }
+    .group:first-of-type { border-top: 0; padding-top: 0; }
+    .check { display: flex; gap: 8px; align-items: center; padding: 6px 0; color: #c7d0da; font-size: 13px; }
+    .check input { width: auto; }
+    #status { color: #9ca9b7; font-size: 12px; line-height: 1.5; }
+    .legend { display: grid; grid-template-columns: 12px 1fr; gap: 7px 8px; align-items: center; font-size: 12px; color: #b9c2cc; }
+    .swatch { width: 12px; height: 12px; border-radius: 3px; }
+    .hint { color: #7f8b98; font-size: 11px; line-height: 1.45; }
+    @media (max-width: 800px) { main { grid-template-columns: 1fr; } aside { display: none; } header { align-items: flex-start; flex-direction: column; gap: 8px; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Minecraft Seed Map</h1>
+    <div class="toolbar">
+      <label for="seed">Seed</label>
+      <input id="seed" value="0" aria-label="World seed">
+      <label for="version">Version</label>
+      <select id="version" aria-label="Minecraft version"><option>a1.0.1_01</option></select>
+      <label for="center-x">Chunk X</label>
+      <input id="center-x" class="coordinate" value="0" inputmode="numeric">
+      <label for="center-z">Chunk Z</label>
+      <input id="center-z" class="coordinate" value="0" inputmode="numeric">
+      <button id="generate">Generate</button>
+    </div>
+  </header>
+  <main>
+    <section id="viewport"><canvas id="map" aria-label="Generated terrain map"></canvas></section>
+    <aside>
+      <h2>Map controls</h2>
+      <div class="group">
+        <label class="check"><input id="grid" type="checkbox" checked> Chunk grid</label>
+        <label class="check"><input id="shade" type="checkbox" checked> Height shading</label>
+      </div>
+      <div class="group">
+        <div id="status">Enter a seed and generate a map.</div>
+      </div>
+      <div class="group">
+        <div class="legend">
+          <span class="swatch" style="background:#5ba348"></span><span>Grass</span>
+          <span class="swatch" style="background:#dacc85"></span><span>Sand</span>
+          <span class="swatch" style="background:#3d77ca"></span><span>Water</span>
+          <span class="swatch" style="background:#7a7a7a"></span><span>Stone</span>
+        </div>
+      </div>
+      <p class="hint">Drag to pan. Scroll to zoom. Coordinates are chunk coordinates. This first milestone renders the a1.0.1_01 terrain surface from the ported Java noise generator.</p>
+    </aside>
+  </main>
+  <script>
+    const canvas = document.getElementById('map');
+    const context = canvas.getContext('2d');
+    const viewport = document.getElementById('viewport');
+    const status = document.getElementById('status');
+    const seedInput = document.getElementById('seed');
+    const centerXInput = document.getElementById('center-x');
+    const centerZInput = document.getElementById('center-z');
+    const gridInput = document.getElementById('grid');
+    const shadeInput = document.getElementById('shade');
+    let region = null;
+    let zoom = 3;
+    let offsetX = 0;
+    let offsetZ = 0;
+    let drag = null;
+
+    function resize() {
+      const scale = window.devicePixelRatio || 1;
+      canvas.width = Math.floor(canvas.clientWidth * scale);
+      canvas.height = Math.floor(canvas.clientHeight * scale);
+      context.setTransform(scale, 0, 0, scale, 0, 0);
+      draw();
+    }
+
+    function color(cell) {
+      const colors = { 1: [122, 122, 122], 2: [91, 163, 72], 3: [134, 96, 67], 7: [48, 48, 48], 8: [61, 119, 202], 9: [61, 119, 202], 12: [218, 205, 133], 13: [145, 145, 145] };
+      const base = colors[cell.b] || [20, 20, 20];
+      const shade = shadeInput.checked ? 0.72 + (cell.h / 127) * 0.42 : 1;
+      return `rgb(${Math.min(255, base[0] * shade)}, ${Math.min(255, base[1] * shade)}, ${Math.min(255, base[2] * shade)})`;
+    }
+
+    function draw() {
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      context.clearRect(0, 0, width, height);
+      context.fillStyle = '#0b0f14';
+      context.fillRect(0, 0, width, height);
+      if (!region) return;
+      const startX = Math.floor((width - region.width * zoom) / 2 + offsetX);
+      const startZ = Math.floor((height - region.depth * zoom) / 2 + offsetZ);
+      for (const cell of region.cells) {
+        const x = startX + (cell.x - region.min_x * 16) * zoom;
+        const z = startZ + (cell.z - region.min_z * 16) * zoom;
+        context.fillStyle = color(cell);
+        context.fillRect(Math.floor(x), Math.floor(z), Math.ceil(zoom) + 1, Math.ceil(zoom) + 1);
+      }
+      if (gridInput.checked) {
+        context.strokeStyle = 'rgba(20, 25, 32, .58)';
+        context.lineWidth = 1;
+        for (let x = 0; x <= region.width; x += 16) {
+          const screenX = startX + x * zoom + .5;
+          context.beginPath(); context.moveTo(screenX, 0); context.lineTo(screenX, height); context.stroke();
+        }
+        for (let z = 0; z <= region.depth; z += 16) {
+          const screenZ = startZ + z * zoom + .5;
+          context.beginPath(); context.moveTo(0, screenZ); context.lineTo(width, screenZ); context.stroke();
+        }
+      }
+    }
+
+    async function generate() {
+      const centerX = Number.parseInt(centerXInput.value, 10) || 0;
+      const centerZ = Number.parseInt(centerZInput.value, 10) || 0;
+      status.textContent = 'Generating visible chunks…';
+      const query = new URLSearchParams({ seed: seedInput.value, x: centerX, z: centerZ, radius: 4 });
+      try {
+        const response = await fetch(`/map?${query}`);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        region = await response.json();
+        offsetX = 0; offsetZ = 0; zoom = Math.max(2, Math.min(5, Math.floor(Math.min(canvas.clientWidth / region.width, canvas.clientHeight / region.depth))));
+        status.textContent = `Seed ${seedInput.value || '0'} · ${region.width}×${region.depth} blocks · center chunk ${centerX}, ${centerZ}`;
+        draw();
+      } catch (error) {
+        status.textContent = `Generation failed: ${error.message}`;
+      }
+    }
+
+    document.getElementById('generate').addEventListener('click', generate);
+    seedInput.addEventListener('keydown', event => { if (event.key === 'Enter') generate(); });
+    [gridInput, shadeInput].forEach(input => input.addEventListener('change', draw));
+    window.addEventListener('resize', resize);
+    canvas.addEventListener('mousedown', event => { drag = { x: event.clientX, z: event.clientY, offsetX, offsetZ }; canvas.classList.add('dragging'); });
+    window.addEventListener('mouseup', () => { drag = null; canvas.classList.remove('dragging'); });
+    window.addEventListener('mousemove', event => { if (!drag) return; offsetX = drag.offsetX + event.clientX - drag.x; offsetZ = drag.offsetZ + event.clientY - drag.z; draw(); });
+    canvas.addEventListener('wheel', event => {
+      event.preventDefault();
+      const oldZoom = zoom;
+      zoom = Math.max(.5, Math.min(24, zoom * (event.deltaY < 0 ? 1.15 : .87)));
+      const factor = zoom / oldZoom - 1;
+      offsetX -= (event.offsetX - canvas.clientWidth / 2) * factor;
+      offsetZ -= (event.offsetY - canvas.clientHeight / 2) * factor;
+      draw();
+    }, { passive: false });
+    resize();
+    generate();
+  </script>
+</body>
+</html>
+
