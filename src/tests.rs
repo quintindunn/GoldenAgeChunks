@@ -1,7 +1,7 @@
 //! Unit tests for the public generator facade and staged population paths.
 
 use crate::constants::WORLD_HEIGHT;
-use crate::features::{collect_feature_points, surface_from_blocks};
+use crate::features::{chunk_seed, collect_feature_points, surface_from_blocks};
 use crate::noise::JavaRandom;
 use crate::population::PopulationStage;
 use crate::{parse_seed, A104TerrainGenerator, FeatureLayer};
@@ -110,6 +110,22 @@ fn terrain_chunk_path_is_deterministic() {
     let mut second_generator = A104TerrainGenerator::new(987654321);
     let second = second_generator.generate_terrain_chunk_blocks(3, -4);
     assert_eq!(first, second);
+}
+
+#[test]
+fn batched_terrain_matches_individual_chunks() {
+    let mut batched_generator = A104TerrainGenerator::new(13579);
+    let mut batched = batched_generator.generate_terrain_chunks_batched(-2, 3, 3, 2);
+    let mut individual_generator = A104TerrainGenerator::new(13579);
+
+    for (chunk_x, chunk_z, blocks) in &mut batched {
+        batched_generator
+            .rand
+            .set_seed(chunk_seed(*chunk_x, *chunk_z));
+        batched_generator.replace_surface_blocks(*chunk_x, *chunk_z, blocks);
+        let expected = individual_generator.generate_terrain_chunk_blocks(*chunk_x, *chunk_z);
+        assert_eq!(blocks, &expected.blocks);
+    }
 }
 
 #[test]

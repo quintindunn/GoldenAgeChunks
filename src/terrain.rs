@@ -10,24 +10,69 @@ impl A104TerrainGenerator {
         let y_size = 17;
         let z_size = 5;
         self.initialize_noise_field(chunk_x * 4, 0, chunk_z * 4, x_size, y_size, z_size);
+        self.fill_terrain_from_noise(blocks, 0, 0, z_size);
+    }
+
+    pub(crate) fn generate_terrain_chunks_batched(
+        &mut self,
+        min_chunk_x: i32,
+        min_chunk_z: i32,
+        width_chunks: u32,
+        depth_chunks: u32,
+    ) -> Vec<(i32, i32, Vec<u8>)> {
+        let field_x_size = width_chunks as usize * 4 + 1;
+        let field_z_size = depth_chunks as usize * 4 + 1;
+        self.initialize_noise_field(
+            min_chunk_x * 4,
+            0,
+            min_chunk_z * 4,
+            field_x_size,
+            17,
+            field_z_size,
+        );
+
+        let mut chunks = Vec::with_capacity(width_chunks as usize * depth_chunks as usize);
+        for chunk_x in min_chunk_x..(min_chunk_x + width_chunks as i32) {
+            for chunk_z in min_chunk_z..(min_chunk_z + depth_chunks as i32) {
+                let mut blocks = vec![BLOCK_AIR; BLOCKS_PER_CHUNK];
+                self.fill_terrain_from_noise(
+                    &mut blocks,
+                    ((chunk_x - min_chunk_x) * 4) as usize,
+                    ((chunk_z - min_chunk_z) * 4) as usize,
+                    field_z_size,
+                );
+                chunks.push((chunk_x, chunk_z, blocks));
+            }
+        }
+        chunks
+    }
+
+    fn fill_terrain_from_noise(
+        &self,
+        blocks: &mut [u8],
+        field_x_offset: usize,
+        field_z_offset: usize,
+        field_z_size: usize,
+    ) {
+        let y_size = 17;
         let noise = &self.noise_buffers.terrain;
 
         for x_segment in 0..4 {
             for z_segment in 0..4 {
                 for y_segment in 0..16 {
-                    let index = |x: usize, z: usize, y: usize| (x * z_size + z) * y_size + y;
-                    let mut n000 = noise[index(x_segment, z_segment, y_segment)];
-                    let mut n001 = noise[index(x_segment, z_segment + 1, y_segment)];
-                    let mut n100 = noise[index(x_segment + 1, z_segment, y_segment)];
-                    let mut n101 = noise[index(x_segment + 1, z_segment + 1, y_segment)];
-                    let n000_delta =
-                        (noise[index(x_segment, z_segment, y_segment + 1)] - n000) * 0.125;
-                    let n001_delta =
-                        (noise[index(x_segment, z_segment + 1, y_segment + 1)] - n001) * 0.125;
-                    let n100_delta =
-                        (noise[index(x_segment + 1, z_segment, y_segment + 1)] - n100) * 0.125;
-                    let n101_delta =
-                        (noise[index(x_segment + 1, z_segment + 1, y_segment + 1)] - n101) * 0.125;
+                    let index = |x: usize, z: usize, y: usize| (x * field_z_size + z) * y_size + y;
+                    let x0 = field_x_offset + x_segment;
+                    let x1 = x0 + 1;
+                    let z0 = field_z_offset + z_segment;
+                    let z1 = z0 + 1;
+                    let mut n000 = noise[index(x0, z0, y_segment)];
+                    let mut n001 = noise[index(x0, z1, y_segment)];
+                    let mut n100 = noise[index(x1, z0, y_segment)];
+                    let mut n101 = noise[index(x1, z1, y_segment)];
+                    let n000_delta = (noise[index(x0, z0, y_segment + 1)] - n000) * 0.125;
+                    let n001_delta = (noise[index(x0, z1, y_segment + 1)] - n001) * 0.125;
+                    let n100_delta = (noise[index(x1, z0, y_segment + 1)] - n100) * 0.125;
+                    let n101_delta = (noise[index(x1, z1, y_segment + 1)] - n101) * 0.125;
 
                     for y_step in 0..8 {
                         let mut z00 = n000;

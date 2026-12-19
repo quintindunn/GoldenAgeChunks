@@ -142,47 +142,66 @@ impl A104TerrainGenerator {
         world
     }
 
-    fn generate_chunks_parallel(&self, coordinates: Vec<(i32, i32)>) -> Vec<(i32, i32, Vec<u8>)> {
-        if coordinates.len() < 2 {
-            return coordinates
-                .into_iter()
-                .map(|(x, z)| {
-                    let mut generator = self.clone();
-                    let blocks = generator.generate_chunk_blocks(x, z).blocks;
-                    (x, z, blocks)
-                })
-                .collect();
+    fn generate_chunks_parallel(
+        &mut self,
+        coordinates: Vec<(i32, i32)>,
+    ) -> Vec<(i32, i32, Vec<u8>)> {
+        let min_chunk_x = coordinates.iter().map(|(x, _)| *x).min().unwrap();
+        let max_chunk_x = coordinates.iter().map(|(x, _)| *x).max().unwrap();
+        let min_chunk_z = coordinates.iter().map(|(_, z)| *z).min().unwrap();
+        let max_chunk_z = coordinates.iter().map(|(_, z)| *z).max().unwrap();
+        const TILE_SIZE: i32 = 4;
+        let mut tiles = Vec::new();
+        for tile_x in (min_chunk_x..=max_chunk_x).step_by(TILE_SIZE as usize) {
+            for tile_z in (min_chunk_z..=max_chunk_z).step_by(TILE_SIZE as usize) {
+                tiles.push((
+                    tile_x,
+                    tile_z,
+                    (max_chunk_x - tile_x + 1).min(TILE_SIZE) as u32,
+                    (max_chunk_z - tile_z + 1).min(TILE_SIZE) as u32,
+                ));
+            }
         }
-
         let worker_count = std::thread::available_parallelism()
             .map(|count| count.get())
             .unwrap_or(1)
-            .min(coordinates.len());
+            .min(tiles.len());
         if worker_count == 1 {
-            return coordinates
-                .into_iter()
-                .map(|(x, z)| {
-                    let blocks = self.generate_chunk_blocks_owned(x, z);
-                    (x, z, blocks)
-                })
-                .collect();
+            let mut result = Vec::with_capacity(coordinates.len());
+            for (tile_x, tile_z, width, depth) in tiles {
+                for (x, z, mut blocks) in
+                    self.generate_terrain_chunks_batched(tile_x, tile_z, width, depth)
+                {
+                    self.rand.set_seed(chunk_seed(x, z));
+                    self.replace_surface_blocks(x, z, &mut blocks);
+                    self.carve_caves(x, z, &mut blocks);
+                    result.push((x, z, blocks));
+                }
+            }
+            return result;
         }
 
+        let mut worker_tiles = (0..worker_count)
+            .map(|_| Vec::new())
+            .collect::<Vec<Vec<(i32, i32, u32, u32)>>>();
+        for (index, tile) in tiles.into_iter().enumerate() {
+            worker_tiles[index % worker_count].push(tile);
+        }
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::scope(|scope| {
-            for worker_index in 0..worker_count {
+            for tiles in worker_tiles {
                 let sender = sender.clone();
-                let worker_coordinates = coordinates
-                    .iter()
-                    .copied()
-                    .skip(worker_index)
-                    .step_by(worker_count)
-                    .collect::<Vec<_>>();
-                let mut generator = self.clone();
+                let mut generator = self.clone_for_worker();
                 scope.spawn(move || {
-                    for (x, z) in worker_coordinates {
-                        let blocks = generator.generate_chunk_blocks(x, z).blocks;
-                        sender.send((x, z, blocks)).expect("chunk receiver exists");
+                    for (tile_x, tile_z, width, depth) in tiles {
+                        for (x, z, mut blocks) in
+                            generator.generate_terrain_chunks_batched(tile_x, tile_z, width, depth)
+                        {
+                            generator.rand.set_seed(chunk_seed(x, z));
+                            generator.replace_surface_blocks(x, z, &mut blocks);
+                            generator.carve_caves(x, z, &mut blocks);
+                            sender.send((x, z, blocks)).expect("chunk receiver exists");
+                        }
                     }
                 });
             }
@@ -191,9 +210,21 @@ impl A104TerrainGenerator {
         })
     }
 
-    fn generate_chunk_blocks_owned(&self, chunk_x: i32, chunk_z: i32) -> Vec<u8> {
-        let mut generator = self.clone();
-        generator.generate_chunk_blocks(chunk_x, chunk_z).blocks
+    fn clone_for_worker(&self) -> Self {
+        Self {
+            world_seed: self.world_seed,
+            snow_covered: self.snow_covered,
+            rand: self.rand.clone(),
+            noise_gen1: self.noise_gen1.clone(),
+            noise_gen2: self.noise_gen2.clone(),
+            noise_gen3: self.noise_gen3.clone(),
+            noise_gen4: self.noise_gen4.clone(),
+            noise_gen5: self.noise_gen5.clone(),
+            noise_gen6: self.noise_gen6.clone(),
+            noise_gen7: self.noise_gen7.clone(),
+            mob_spawner_noise: self.mob_spawner_noise.clone(),
+            noise_buffers: NoiseBuffers::default(),
+        }
     }
 
     fn populate_one(
@@ -609,16 +640,22 @@ impl A104TerrainGenerator {
         let mut cells = Vec::with_capacity(
             width_chunks as usize * depth_chunks as usize * CHUNK_SIZE * CHUNK_SIZE,
         );
+        let mut chunks = self.generate_terrain_chunks_batched(
+            min_chunk_x,
+            min_chunk_z,
+            width_chunks,
+            depth_chunks,
+        );
+        for (chunk_x, chunk_z, blocks) in &mut chunks {
+            self.rand.set_seed(chunk_seed(*chunk_x, *chunk_z));
+            self.replace_surface_blocks(*chunk_x, *chunk_z, blocks);
+        }
 
-        for chunk_z in 0..depth_chunks {
-            for chunk_x in 0..width_chunks {
-                cells.extend(
-                    self.generate_terrain_surface(
-                        min_chunk_x + chunk_x as i32,
-                        min_chunk_z + chunk_z as i32,
-                    )
-                    .cells,
-                );
+        for chunk_z in 0..depth_chunks as usize {
+            for chunk_x in 0..width_chunks as usize {
+                let index = chunk_x * depth_chunks as usize + chunk_z;
+                let (world_x, world_z, blocks) = &chunks[index];
+                cells.extend(surface_from_blocks(*world_x, *world_z, blocks).cells);
             }
         }
 
