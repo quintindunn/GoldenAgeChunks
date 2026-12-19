@@ -6,6 +6,19 @@ pub(crate) struct NoiseGeneratorOctaves {
     generators: Vec<NoiseGeneratorPerlin>,
 }
 
+#[derive(Default)]
+pub(crate) struct NoiseBuffers {
+    pub(crate) noise1: Vec<f64>,
+    pub(crate) noise2: Vec<f64>,
+    pub(crate) noise3: Vec<f64>,
+    pub(crate) noise6: Vec<f64>,
+    pub(crate) noise7: Vec<f64>,
+    pub(crate) sand: Vec<f64>,
+    pub(crate) gravel: Vec<f64>,
+    pub(crate) stone: Vec<f64>,
+    pub(crate) terrain: Vec<f64>,
+}
+
 impl NoiseGeneratorOctaves {
     pub(crate) fn new(rand: &mut JavaRandom, octaves: usize) -> Self {
         let mut generators = Vec::with_capacity(octaves);
@@ -15,7 +28,7 @@ impl NoiseGeneratorOctaves {
         Self { generators }
     }
 
-    pub(crate) fn generate_noise_octaves(
+    pub(crate) fn generate_noise_octaves_into(
         &mut self,
         x: f64,
         y: f64,
@@ -26,12 +39,14 @@ impl NoiseGeneratorOctaves {
         x_scale: f64,
         y_scale: f64,
         z_scale: f64,
-    ) -> Vec<f64> {
-        let mut result = vec![0.0; x_size * y_size * z_size];
+        result: &mut Vec<f64>,
+    ) {
+        result.resize(x_size * y_size * z_size, 0.0);
+        result.fill(0.0);
         let mut amplitude = 1.0;
         for generator in &self.generators {
             generator.populate_noise_array(
-                &mut result,
+                result,
                 x,
                 y,
                 z,
@@ -45,7 +60,6 @@ impl NoiseGeneratorOctaves {
             );
             amplitude /= 2.0;
         }
-        result
     }
 
     pub(crate) fn generate_noise_2d(&mut self, x: f64, z: f64) -> f64 {

@@ -2,7 +2,7 @@
 
 use crate::constants::*;
 use crate::features::{chunk_seed, collect_feature_points, surface_from_blocks};
-use crate::noise::{JavaRandom, NoiseGeneratorOctaves};
+use crate::noise::{JavaRandom, NoiseBuffers, NoiseGeneratorOctaves};
 use crate::population::{
     generate_dungeon, generate_flower, generate_liquid, generate_minable, generate_tree,
     skip_minable, PopulationStage, PopulationWorld,
@@ -27,6 +27,7 @@ pub struct A104TerrainGenerator {
     pub(crate) noise_gen6: NoiseGeneratorOctaves,
     pub(crate) noise_gen7: NoiseGeneratorOctaves,
     pub(crate) mob_spawner_noise: NoiseGeneratorOctaves,
+    pub(crate) noise_buffers: NoiseBuffers,
 }
 
 impl A104TerrainGenerator {
@@ -51,6 +52,7 @@ impl A104TerrainGenerator {
             noise_gen6: NoiseGeneratorOctaves::new(&mut rand, 10),
             noise_gen7: NoiseGeneratorOctaves::new(&mut rand, 16),
             mob_spawner_noise: NoiseGeneratorOctaves::new(&mut rand, 8),
+            noise_buffers: NoiseBuffers::default(),
         }
     }
 

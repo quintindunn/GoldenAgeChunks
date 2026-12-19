@@ -9,8 +9,8 @@ impl A104TerrainGenerator {
         let x_size = 5;
         let y_size = 17;
         let z_size = 5;
-        let noise =
-            self.initialize_noise_field(chunk_x * 4, 0, chunk_z * 4, x_size, y_size, z_size);
+        self.initialize_noise_field(chunk_x * 4, 0, chunk_z * 4, x_size, y_size, z_size);
+        let noise = &self.noise_buffers.terrain;
 
         for x_segment in 0..4 {
             for z_segment in 0..4 {
@@ -71,7 +71,7 @@ impl A104TerrainGenerator {
     }
 
     pub(crate) fn replace_surface_blocks(&mut self, chunk_x: i32, chunk_z: i32, blocks: &mut [u8]) {
-        let sand_noise = self.noise_gen4.generate_noise_octaves(
+        self.noise_gen4.generate_noise_octaves_into(
             chunk_x as f64 * 16.0,
             chunk_z as f64 * 16.0,
             0.0,
@@ -81,8 +81,9 @@ impl A104TerrainGenerator {
             1.0 / 32.0,
             1.0 / 32.0,
             1.0,
+            &mut self.noise_buffers.sand,
         );
-        let gravel_noise = self.noise_gen4.generate_noise_octaves(
+        self.noise_gen4.generate_noise_octaves_into(
             chunk_z as f64 * 16.0,
             109.0134,
             chunk_x as f64 * 16.0,
@@ -92,8 +93,9 @@ impl A104TerrainGenerator {
             1.0 / 32.0,
             1.0,
             1.0 / 32.0,
+            &mut self.noise_buffers.gravel,
         );
-        let stone_noise = self.noise_gen5.generate_noise_octaves(
+        self.noise_gen5.generate_noise_octaves_into(
             chunk_x as f64 * 16.0,
             chunk_z as f64 * 16.0,
             0.0,
@@ -103,15 +105,19 @@ impl A104TerrainGenerator {
             1.0 / 16.0,
             1.0 / 16.0,
             1.0 / 16.0,
+            &mut self.noise_buffers.stone,
         );
 
         for local_x in 0..16 {
             for local_z in 0..16 {
                 let noise_index = local_x + local_z * 16;
-                let sand = sand_noise[noise_index] + self.rand.next_double() * 0.2 > 0.0;
-                let gravel = gravel_noise[noise_index] + self.rand.next_double() * 0.2 > 3.0;
-                let depth =
-                    (stone_noise[noise_index] / 3.0 + 3.0 + self.rand.next_double() * 0.25) as i32;
+                let sand =
+                    self.noise_buffers.sand[noise_index] + self.rand.next_double() * 0.2 > 0.0;
+                let gravel =
+                    self.noise_buffers.gravel[noise_index] + self.rand.next_double() * 0.2 > 3.0;
+                let depth = (self.noise_buffers.stone[noise_index] / 3.0
+                    + 3.0
+                    + self.rand.next_double() * 0.25) as i32;
                 let mut remaining = -1;
                 let mut top_block = BLOCK_GRASS;
                 let mut filler_block = BLOCK_DIRT;
@@ -164,14 +170,32 @@ impl A104TerrainGenerator {
         x_size: usize,
         y_size: usize,
         z_size: usize,
-    ) -> Vec<f64> {
-        let noise6 = self.noise_gen6.generate_noise_octaves(
-            x as f64, y as f64, z as f64, x_size, 1, z_size, 1.0, 0.0, 1.0,
+    ) {
+        self.noise_gen6.generate_noise_octaves_into(
+            x as f64,
+            y as f64,
+            z as f64,
+            x_size,
+            1,
+            z_size,
+            1.0,
+            0.0,
+            1.0,
+            &mut self.noise_buffers.noise6,
         );
-        let noise7 = self.noise_gen7.generate_noise_octaves(
-            x as f64, y as f64, z as f64, x_size, 1, z_size, 100.0, 0.0, 100.0,
+        self.noise_gen7.generate_noise_octaves_into(
+            x as f64,
+            y as f64,
+            z as f64,
+            x_size,
+            1,
+            z_size,
+            100.0,
+            0.0,
+            100.0,
+            &mut self.noise_buffers.noise7,
         );
-        let noise3 = self.noise_gen3.generate_noise_octaves(
+        self.noise_gen3.generate_noise_octaves_into(
             x as f64,
             y as f64,
             z as f64,
@@ -181,25 +205,46 @@ impl A104TerrainGenerator {
             684.412 / 80.0,
             684.412 / 160.0,
             684.412 / 80.0,
+            &mut self.noise_buffers.noise3,
         );
-        let noise1 = self.noise_gen1.generate_noise_octaves(
-            x as f64, y as f64, z as f64, x_size, y_size, z_size, 684.412, 684.412, 684.412,
+        self.noise_gen1.generate_noise_octaves_into(
+            x as f64,
+            y as f64,
+            z as f64,
+            x_size,
+            y_size,
+            z_size,
+            684.412,
+            684.412,
+            684.412,
+            &mut self.noise_buffers.noise1,
         );
-        let noise2 = self.noise_gen2.generate_noise_octaves(
-            x as f64, y as f64, z as f64, x_size, y_size, z_size, 684.412, 684.412, 684.412,
+        self.noise_gen2.generate_noise_octaves_into(
+            x as f64,
+            y as f64,
+            z as f64,
+            x_size,
+            y_size,
+            z_size,
+            684.412,
+            684.412,
+            684.412,
+            &mut self.noise_buffers.noise2,
         );
 
-        let mut result = vec![0.0; x_size * y_size * z_size];
+        self.noise_buffers
+            .terrain
+            .resize(x_size * y_size * z_size, 0.0);
         let mut noise_index = 0;
         let mut field_index = 0;
         for _ in 0..x_size {
             for _ in 0..z_size {
-                let mut scale = (noise6[noise_index] + 256.0) / 512.0;
+                let mut scale = (self.noise_buffers.noise6[noise_index] + 256.0) / 512.0;
                 if scale > 1.0 {
                     scale = 1.0;
                 }
 
-                let mut variation = noise7[noise_index] / 8000.0;
+                let mut variation = self.noise_buffers.noise7[noise_index] / 8000.0;
                 if variation < 0.0 {
                     variation = -variation;
                 }
@@ -230,9 +275,9 @@ impl A104TerrainGenerator {
                         offset *= 4.0;
                     }
 
-                    let lower = noise1[field_index] / 512.0;
-                    let upper = noise2[field_index] / 512.0;
-                    let blend = (noise3[field_index] / 10.0 + 1.0) / 2.0;
+                    let lower = self.noise_buffers.noise1[field_index] / 512.0;
+                    let upper = self.noise_buffers.noise2[field_index] / 512.0;
+                    let blend = (self.noise_buffers.noise3[field_index] / 10.0 + 1.0) / 2.0;
                     let mut density = if blend < 0.0 {
                         lower
                     } else if blend > 1.0 {
@@ -246,11 +291,10 @@ impl A104TerrainGenerator {
                         let edge = (y_index - (y_size - 4)) as f64 / 3.0;
                         density = density * (1.0 - edge) + -10.0 * edge;
                     }
-                    result[field_index] = density;
+                    self.noise_buffers.terrain[field_index] = density;
                     field_index += 1;
                 }
             }
         }
-        result
     }
 }
