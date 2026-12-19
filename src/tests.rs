@@ -1,0 +1,153 @@
+//! Unit tests for the public generator facade and staged population paths.
+
+use crate::constants::WORLD_HEIGHT;
+use crate::features::{collect_feature_points, surface_from_blocks};
+use crate::noise::JavaRandom;
+use crate::population::PopulationStage;
+use crate::{parse_seed, A104TerrainGenerator, FeatureLayer};
+
+#[test]
+fn java_random_matches_known_value() {
+    let mut random = JavaRandom::new(0);
+    assert_eq!(random.next(32), -1_155_484_576);
+}
+
+#[test]
+fn text_seed_uses_java_hash_code() {
+    assert_eq!(parse_seed("hello"), 99_162_322);
+    assert_eq!(parse_seed("12345"), 12_345);
+}
+
+#[test]
+fn chunk_generation_is_deterministic() {
+    let mut first = A104TerrainGenerator::new(12345);
+    let mut second = A104TerrainGenerator::new(12345);
+    assert_eq!(
+        first.generate_chunk_surface(0, 0),
+        second.generate_chunk_surface(0, 0)
+    );
+    assert_ne!(
+        first.generate_chunk_surface(0, 0),
+        first.generate_chunk_surface(1, 0)
+    );
+}
+
+#[test]
+fn region_query_returns_expected_number_of_cells() {
+    let mut generator = A104TerrainGenerator::new(0);
+    let region = generator.generate_region(-1, -2, 2, 3);
+    assert_eq!(region.cells.len(), 2 * 3 * 16 * 16);
+    assert_eq!(region.cells[0].world_x, -16);
+    assert_eq!(region.cells[0].world_z, -32);
+}
+
+#[test]
+fn feature_query_returns_world_space_points() {
+    assert_eq!(FeatureLayer::parse("ores"), Some(FeatureLayer::Ores));
+    assert_eq!(FeatureLayer::parse("unknown"), None);
+
+    let mut generator = A104TerrainGenerator::new(12345);
+    let region = generator.query_features(-1, -1, 2, 2, &FeatureLayer::ALL);
+    assert!(!region.points.is_empty());
+    assert!(region
+        .points
+        .iter()
+        .all(|point| (-16..32).contains(&point.world_x)
+            && (-16..32).contains(&point.world_z)
+            && point.world_y < WORLD_HEIGHT as u8));
+    assert!(region.to_json().contains("\"features\":["));
+}
+
+#[test]
+fn empty_feature_query_does_not_generate_chunks() {
+    let mut generator = A104TerrainGenerator::new(0);
+    let region = generator.query_chunk_features(7, -3, &[]);
+    assert!(region.points.is_empty());
+    assert_eq!(region.width_blocks(), 16);
+    assert_eq!(region.depth_blocks(), 16);
+}
+
+#[test]
+fn shared_populated_region_matches_individual_chunks() {
+    let mut region_generator = A104TerrainGenerator::new(987654321);
+    let region = region_generator.generate_populated_region(-1, 2, 2, 2);
+    let mut individual_generator = A104TerrainGenerator::new(987654321);
+    let mut expected = Vec::new();
+    for chunk_z in 2..4 {
+        for chunk_x in -1..1 {
+            expected.extend(
+                surface_from_blocks(
+                    chunk_x,
+                    chunk_z,
+                    &individual_generator
+                        .generate_populated_chunk(chunk_x, chunk_z)
+                        .blocks,
+                )
+                .cells,
+            );
+        }
+    }
+    assert_eq!(region.cells, expected);
+}
+
+#[test]
+fn empty_overlay_region_uses_terrain_only() {
+    let mut optimized_generator = A104TerrainGenerator::new(12345);
+    let (optimized, features) =
+        optimized_generator.generate_populated_region_with_features(-2, 3, 2, 2, &[]);
+    let mut terrain_generator = A104TerrainGenerator::new(12345);
+    assert_eq!(
+        optimized,
+        terrain_generator.generate_terrain_region(-2, 3, 2, 2)
+    );
+    assert!(features.points.is_empty());
+}
+
+#[test]
+fn terrain_chunk_path_is_deterministic() {
+    let mut terrain_generator = A104TerrainGenerator::new(987654321);
+    let first = terrain_generator.generate_terrain_chunk_blocks(3, -4);
+    let mut second_generator = A104TerrainGenerator::new(987654321);
+    let second = second_generator.generate_terrain_chunk_blocks(3, -4);
+    assert_eq!(first, second);
+}
+
+#[test]
+fn staged_population_matches_full_generation_for_requested_layers() {
+    let cases = [
+        (PopulationStage::Dungeons, FeatureLayer::Dungeons),
+        (PopulationStage::Ores, FeatureLayer::Ores),
+        (PopulationStage::Trees, FeatureLayer::Trees),
+        (PopulationStage::Vegetation, FeatureLayer::Vegetation),
+        (PopulationStage::Liquids, FeatureLayer::Liquids),
+    ];
+
+    for (stage, layer) in cases {
+        let mut staged_generator = A104TerrainGenerator::new(246813579);
+        let staged_world = staged_generator.generate_populated_world(-1, 2, 2, 2, stage);
+        let mut full_generator = A104TerrainGenerator::new(246813579);
+        let full_world =
+            full_generator.generate_populated_world(-1, 2, 2, 2, PopulationStage::Liquids);
+
+        for chunk_z in 2..4 {
+            for chunk_x in -1..1 {
+                let staged_blocks = staged_world.chunks.get(&(chunk_x, chunk_z)).unwrap();
+                let full_blocks = full_world.chunks.get(&(chunk_x, chunk_z)).unwrap();
+                let mut staged_points = Vec::new();
+                let mut full_points = Vec::new();
+                collect_feature_points(
+                    chunk_x,
+                    chunk_z,
+                    staged_blocks,
+                    &[layer],
+                    &mut staged_points,
+                );
+                collect_feature_points(chunk_x, chunk_z, full_blocks, &[layer], &mut full_points);
+                assert_eq!(
+                    staged_points, full_points,
+                    "stage {stage:?}, layer {layer:?}"
+                );
+            }
+        }
+    }
+}

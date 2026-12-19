@@ -51,9 +51,11 @@ planners can be added without mixing algorithms together:
 - `src/noise.rs` contains Java-compatible random, trigonometry, and noise code.
 - `src/features.rs` extracts surfaces and classifies requested overlays.
 - `src/population.rs` contains ores, trees, vegetation, liquids, and dungeons.
+- `src/generator.rs` coordinates the public chunk, region, and feature APIs.
+- `src/terrain.rs` and `src/caves.rs` contain terrain density and cave carving.
 - `src/constants.rs`, `src/seed.rs`, and `src/render.rs` contain shared constants,
   seed parsing, and viewer colors.
-- `src/lib.rs` coordinates the a1.0.4 generation pipeline and owns the public API.
+- `src/lib.rs` is the small public facade; `src/tests.rs` contains generator tests.
 
 ## Differential validation
 
