@@ -319,7 +319,7 @@
 
     function regionHasViewportBuffer() {
       if (!region) return false;
-      if (requiredRadius() >= 32) {
+      if (requiredRadius() >= 31) {
         const centerChunkX = worldToChunk(Math.round(viewCenterX));
         const centerChunkZ = worldToChunk(Math.round(viewCenterZ));
         const minChunkX = region.min_x;
