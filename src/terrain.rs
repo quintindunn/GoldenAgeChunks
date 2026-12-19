@@ -3,6 +3,7 @@
 use crate::constants::*;
 use crate::features::block_index;
 use crate::generator::A104TerrainGenerator;
+use crate::types::{SurfaceCell, SurfaceRegion};
 
 impl A104TerrainGenerator {
     pub(crate) fn generate_terrain(&mut self, chunk_x: i32, chunk_z: i32, blocks: &mut [u8]) {
@@ -45,6 +46,255 @@ impl A104TerrainGenerator {
             }
         }
         chunks
+    }
+
+    pub(crate) fn generate_terrain_surface_region(
+        &mut self,
+        min_chunk_x: i32,
+        min_chunk_z: i32,
+        width_chunks: u32,
+        depth_chunks: u32,
+    ) -> SurfaceRegion {
+        let field_x_size = width_chunks as usize * 4 + 1;
+        let field_z_size = depth_chunks as usize * 4 + 1;
+        self.initialize_noise_field(
+            min_chunk_x * 4,
+            0,
+            min_chunk_z * 4,
+            field_x_size,
+            17,
+            field_z_size,
+        );
+
+        let width_blocks = width_chunks as usize * CHUNK_SIZE;
+        let depth_blocks = depth_chunks as usize * CHUNK_SIZE;
+        let mut cells = vec![
+            SurfaceCell {
+                world_x: 0,
+                world_z: 0,
+                height: 0,
+                block_id: BLOCK_AIR,
+            };
+            width_blocks * depth_blocks
+        ];
+        let masks =
+            self.generate_surface_masks(field_x_size, field_z_size, width_blocks, depth_blocks);
+
+        for chunk_x in min_chunk_x..(min_chunk_x + width_chunks as i32) {
+            for chunk_z in min_chunk_z..(min_chunk_z + depth_chunks as i32) {
+                self.generate_surface_noise_fields(chunk_x, chunk_z);
+                self.rand
+                    .set_seed(crate::features::chunk_seed(chunk_x, chunk_z));
+                let chunk_index = (chunk_z - min_chunk_z) as usize * width_chunks as usize
+                    + (chunk_x - min_chunk_x) as usize;
+                for local_x in 0..CHUNK_SIZE {
+                    for local_z in 0..CHUNK_SIZE {
+                        let region_x = (chunk_x - min_chunk_x) as usize * CHUNK_SIZE + local_x;
+                        let region_z = (chunk_z - min_chunk_z) as usize * CHUNK_SIZE + local_z;
+                        let mask = masks[region_z * width_blocks + region_x];
+                        let cell =
+                            self.surface_cell_from_column(chunk_x, chunk_z, local_x, local_z, mask);
+                        cells[chunk_index * CHUNK_SIZE * CHUNK_SIZE
+                            + local_z * CHUNK_SIZE
+                            + local_x] = cell;
+                    }
+                }
+            }
+        }
+
+        SurfaceRegion {
+            min_chunk_x,
+            min_chunk_z,
+            width_chunks,
+            depth_chunks,
+            cells,
+        }
+    }
+
+    fn generate_surface_masks(
+        &self,
+        field_x_size: usize,
+        field_z_size: usize,
+        width_blocks: usize,
+        depth_blocks: usize,
+    ) -> Vec<u128> {
+        let y_size = 17;
+        let mut masks = vec![0u128; width_blocks * depth_blocks];
+        let noise = &self.noise_buffers.terrain;
+        let index = |x: usize, z: usize, y: usize| (x * field_z_size + z) * y_size + y;
+
+        for x_segment in 0..field_x_size - 1 {
+            for z_segment in 0..field_z_size - 1 {
+                for y_segment in 0..16 {
+                    let mut n000 = noise[index(x_segment, z_segment, y_segment)];
+                    let mut n001 = noise[index(x_segment, z_segment + 1, y_segment)];
+                    let mut n100 = noise[index(x_segment + 1, z_segment, y_segment)];
+                    let mut n101 = noise[index(x_segment + 1, z_segment + 1, y_segment)];
+                    let n000_delta =
+                        (noise[index(x_segment, z_segment, y_segment + 1)] - n000) * 0.125;
+                    let n001_delta =
+                        (noise[index(x_segment, z_segment + 1, y_segment + 1)] - n001) * 0.125;
+                    let n100_delta =
+                        (noise[index(x_segment + 1, z_segment, y_segment + 1)] - n100) * 0.125;
+                    let n101_delta =
+                        (noise[index(x_segment + 1, z_segment + 1, y_segment + 1)] - n101) * 0.125;
+
+                    for y_step in 0..8 {
+                        let mut z00 = n000;
+                        let mut z01 = n001;
+                        let z00_delta = (n100 - n000) * 0.25;
+                        let z01_delta = (n101 - n001) * 0.25;
+
+                        for x_step in 0..4 {
+                            let mut value = z00;
+                            let value_delta = (z01 - z00) * 0.25;
+                            for z_step in 0..4 {
+                                if value > 0.0 {
+                                    let local_x = x_segment * 4 + x_step;
+                                    let local_z = z_segment * 4 + z_step;
+                                    let column = local_z * width_blocks + local_x;
+                                    masks[column] |= 1u128 << (y_segment * 8 + y_step);
+                                }
+                                value += value_delta;
+                            }
+                            z00 += z00_delta;
+                            z01 += z01_delta;
+                        }
+
+                        n000 += n000_delta;
+                        n001 += n001_delta;
+                        n100 += n100_delta;
+                        n101 += n101_delta;
+                    }
+                }
+            }
+        }
+        masks
+    }
+
+    fn generate_surface_noise_fields(&mut self, chunk_x: i32, chunk_z: i32) {
+        self.noise_gen4.generate_noise_octaves_into(
+            chunk_x as f64 * 16.0,
+            chunk_z as f64 * 16.0,
+            0.0,
+            16,
+            16,
+            1,
+            1.0 / 32.0,
+            1.0 / 32.0,
+            1.0,
+            &mut self.noise_buffers.sand,
+        );
+        self.noise_gen4.generate_noise_octaves_into(
+            chunk_z as f64 * 16.0,
+            109.0134,
+            chunk_x as f64 * 16.0,
+            16,
+            1,
+            16,
+            1.0 / 32.0,
+            1.0,
+            1.0 / 32.0,
+            &mut self.noise_buffers.gravel,
+        );
+        self.noise_gen5.generate_noise_octaves_into(
+            chunk_x as f64 * 16.0,
+            chunk_z as f64 * 16.0,
+            0.0,
+            16,
+            16,
+            1,
+            1.0 / 16.0,
+            1.0 / 16.0,
+            1.0 / 16.0,
+            &mut self.noise_buffers.stone,
+        );
+    }
+
+    fn surface_cell_from_column(
+        &mut self,
+        chunk_x: i32,
+        chunk_z: i32,
+        local_x: usize,
+        local_z: usize,
+        mask: u128,
+    ) -> SurfaceCell {
+        let noise_index = local_x + local_z * 16;
+        let sand = self.noise_buffers.sand[noise_index] + self.rand.next_double() * 0.2 > 0.0;
+        let gravel = self.noise_buffers.gravel[noise_index] + self.rand.next_double() * 0.2 > 3.0;
+        let depth = (self.noise_buffers.stone[noise_index] / 3.0
+            + 3.0
+            + self.rand.next_double() * 0.25) as i32;
+        let mut remaining = -1;
+        let mut top_block = BLOCK_GRASS;
+        let mut filler_block = BLOCK_DIRT;
+        let mut surface = None;
+
+        for y in (0..WORLD_HEIGHT).rev() {
+            let raw_block = if y as i32 <= self.rand.next_int(6) - 1 {
+                BLOCK_BEDROCK
+            } else {
+                let mut block = if y < 64 {
+                    if self.snow_covered && y >= 63 {
+                        BLOCK_ICE
+                    } else {
+                        BLOCK_WATER_STILL
+                    }
+                } else {
+                    BLOCK_AIR
+                };
+                if mask & (1u128 << y) != 0 {
+                    block = BLOCK_STONE;
+                }
+                block
+            };
+
+            let mut block = raw_block;
+            if raw_block == BLOCK_AIR {
+                remaining = -1;
+            } else if raw_block == BLOCK_STONE && remaining == -1 {
+                if depth <= 0 {
+                    top_block = BLOCK_AIR;
+                    filler_block = BLOCK_STONE;
+                } else if (60..=65).contains(&y) {
+                    top_block = BLOCK_GRASS;
+                    filler_block = BLOCK_DIRT;
+                    if gravel {
+                        top_block = BLOCK_AIR;
+                        filler_block = BLOCK_GRAVEL;
+                    }
+                    if sand {
+                        top_block = BLOCK_SAND;
+                        filler_block = BLOCK_SAND;
+                    }
+                }
+
+                if y < 64 && top_block == BLOCK_AIR {
+                    top_block = BLOCK_WATER_STILL;
+                }
+                remaining = depth;
+                block = if y >= 63 { top_block } else { filler_block };
+            } else if raw_block == BLOCK_STONE && remaining > 0 {
+                remaining -= 1;
+                block = filler_block;
+            }
+
+            if block != BLOCK_AIR && surface.is_none() {
+                surface = Some(SurfaceCell {
+                    world_x: chunk_x * CHUNK_SIZE as i32 + local_x as i32,
+                    world_z: chunk_z * CHUNK_SIZE as i32 + local_z as i32,
+                    height: y as u8,
+                    block_id: block,
+                });
+            }
+        }
+
+        surface.unwrap_or(SurfaceCell {
+            world_x: chunk_x * CHUNK_SIZE as i32 + local_x as i32,
+            world_z: chunk_z * CHUNK_SIZE as i32 + local_z as i32,
+            height: 0,
+            block_id: BLOCK_AIR,
+        })
     }
 
     fn fill_terrain_from_noise(

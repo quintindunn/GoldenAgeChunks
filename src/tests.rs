@@ -129,6 +129,44 @@ fn batched_terrain_matches_individual_chunks() {
 }
 
 #[test]
+fn surface_only_terrain_matches_full_block_surfaces() {
+    let mut surface_generator = A104TerrainGenerator::new(97531);
+    let surface_region = surface_generator.generate_terrain_region(-2, 3, 2, 2);
+    let mut full_generator = A104TerrainGenerator::new(97531);
+    let mut expected = Vec::new();
+    for chunk_z in 3..5 {
+        for chunk_x in -2..0 {
+            expected.extend(
+                surface_from_blocks(
+                    chunk_x,
+                    chunk_z,
+                    &full_generator
+                        .generate_terrain_chunk_blocks(chunk_x, chunk_z)
+                        .blocks,
+                )
+                .cells,
+            );
+        }
+    }
+    for (index, (actual, expected)) in surface_region.cells.iter().zip(&expected).enumerate() {
+        assert_eq!(actual, expected, "surface mismatch at index {index}");
+    }
+}
+
+#[test]
+fn surface_only_snow_matches_full_block_surfaces() {
+    let mut surface_generator = A104TerrainGenerator::with_snow_covered(97531, true);
+    let surface_region = surface_generator.generate_terrain_region(1, -2, 1, 1);
+    let mut full_generator = A104TerrainGenerator::with_snow_covered(97531, true);
+    let expected = surface_from_blocks(
+        1,
+        -2,
+        &full_generator.generate_terrain_chunk_blocks(1, -2).blocks,
+    );
+    assert_eq!(surface_region.cells, expected.cells);
+}
+
+#[test]
 fn staged_population_matches_full_generation_for_requested_layers() {
     let cases = [
         (PopulationStage::Dungeons, FeatureLayer::Dungeons),

@@ -637,34 +637,6 @@ impl A104TerrainGenerator {
     ) -> SurfaceRegion {
         let width_chunks = width_chunks.clamp(1, 64);
         let depth_chunks = depth_chunks.clamp(1, 64);
-        let mut cells = Vec::with_capacity(
-            width_chunks as usize * depth_chunks as usize * CHUNK_SIZE * CHUNK_SIZE,
-        );
-        let mut chunks = self.generate_terrain_chunks_batched(
-            min_chunk_x,
-            min_chunk_z,
-            width_chunks,
-            depth_chunks,
-        );
-        for (chunk_x, chunk_z, blocks) in &mut chunks {
-            self.rand.set_seed(chunk_seed(*chunk_x, *chunk_z));
-            self.replace_surface_blocks(*chunk_x, *chunk_z, blocks);
-        }
-
-        for chunk_z in 0..depth_chunks as usize {
-            for chunk_x in 0..width_chunks as usize {
-                let index = chunk_x * depth_chunks as usize + chunk_z;
-                let (world_x, world_z, blocks) = &chunks[index];
-                cells.extend(surface_from_blocks(*world_x, *world_z, blocks).cells);
-            }
-        }
-
-        SurfaceRegion {
-            min_chunk_x,
-            min_chunk_z,
-            width_chunks,
-            depth_chunks,
-            cells,
-        }
+        self.generate_terrain_surface_region(min_chunk_x, min_chunk_z, width_chunks, depth_chunks)
     }
 }
