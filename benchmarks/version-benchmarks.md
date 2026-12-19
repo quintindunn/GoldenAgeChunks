@@ -114,3 +114,20 @@ reference-only changes do not affect generated chunk bytes. a1.0.6_03 matches
 the same generation path, as does a1.0.7. Timing differences are normal local
 variance; this file is intended for trend comparisons after future version or
 optimizer changes.
+
+The following a1.0.8_01 measurements were recorded with the same command and
+workloads on 2026-12-19. Its generation checksum matches a1.0.7 because the
+reference comparison found no terrain, cave, or population changes.
+
+| Version | Case | Iterations | Min (ms) | Median (ms) | Mean (ms) | Max (ms) | Checksum |
+|---|---|---:|---:|---:|---:|---:|---:|
+| a1.0.8_01 | `terrain_chunk_origin` | 12 | 0.878 | 0.971 | 0.971 | 1.129 | `3454659807738996970` |
+| a1.0.8_01 | `terrain_chunk_negative_far` | 12 | 0.854 | 0.894 | 0.917 | 1.013 | `10606639463681622210` |
+| a1.0.8_01 | `terrain_region_4x4_exact` | 6 | 8.946 | 9.409 | 9.252 | 9.577 | `17275614274961202134` |
+| a1.0.8_01 | `cave_chunk_origin` | 6 | 0.990 | 1.069 | 1.064 | 1.224 | `3435006966198772912` |
+| a1.0.8_01 | `terrain_view_radius32_lod16` | 4 | 94.067 | 96.299 | 96.245 | 99.017 | `11024024572366657417` |
+| a1.0.8_01 | `terrain_view_radius32_lod4` | 4 | 1675.772 | 1838.847 | 1771.325 | 1858.671 | `5776497523564180438` |
+| a1.0.8_01 | `populated_chunk_all_stages` | 3 | 7.555 | 7.959 | 7.851 | 8.038 | `16571035251259627478` |
+| a1.0.8_01 | `dungeon_query_radius32` | 2 | 573.894 | 734.640 | 654.267 | 734.640 | `11058528227191926387` |
+| a1.0.8_01 | `ore_tree_query_8x8` | 3 | 73.486 | 75.459 | 75.867 | 78.655 | `7239204532918785488` |
+| a1.0.8_01 | `populated_region_dungeons_trees` | 2 | 74.220 | 76.917 | 75.568 | 76.917 | `12164415973868777712` |
