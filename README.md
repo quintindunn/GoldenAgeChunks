@@ -40,6 +40,9 @@ Run the library tests with:
 cargo test
 ```
 
+The complete Rust and HTTP API reference is in
+[`docs/api.md`](docs/api.md).
+
 The generation API is re-exported from `src/lib.rs` and intentionally uses chunk coordinates; the local viewer is a thin presentation layer that translates user-entered world block coordinates before querying it.
 
 ## Code layout
