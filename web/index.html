@@ -43,7 +43,7 @@
       <label for="seed">Seed</label>
       <input id="seed" value="0" aria-label="World seed">
       <label for="version">Version</label>
-      <select id="version" aria-label="Minecraft version"><option>a1.0.4</option></select>
+      <select id="version" aria-label="Minecraft version"><option>a1.0.4</option><option>a1.0.5</option></select>
       <label for="center-x">World X</label>
       <input id="center-x" class="coordinate" value="0" inputmode="numeric">
       <label for="center-z">World Z</label>
@@ -89,6 +89,7 @@
     const viewport = document.getElementById('viewport');
     const status = document.getElementById('status');
     const seedInput = document.getElementById('seed');
+    const versionInput = document.getElementById('version');
     const centerXInput = document.getElementById('center-x');
     const centerZInput = document.getElementById('center-z');
     const coordinateTranslation = document.getElementById('coordinate-translation');
@@ -148,10 +149,21 @@
       try { localStorage.setItem('minecraft-seed-map.seed', seedInput.value); } catch (_) {}
     }
 
+    function rememberVersion() {
+      try { localStorage.setItem('minecraft-seed-map.version', versionInput.value); } catch (_) {}
+    }
+
     function restoreSeed() {
       try {
         const saved = localStorage.getItem('minecraft-seed-map.seed');
         if (saved !== null) seedInput.value = saved;
+      } catch (_) {}
+    }
+
+    function restoreVersion() {
+      try {
+        const saved = localStorage.getItem('minecraft-seed-map.version');
+        if ([...versionInput.options].some(option => option.value === saved)) versionInput.value = saved;
       } catch (_) {}
     }
 
@@ -387,7 +399,7 @@
       requestedLod = lod;
       const featureStride = radius >= 24 ? 16 : radius >= 16 ? 8 : 1;
       const combinedFeatures = lod === 1;
-      const query = new URLSearchParams({ seed: seedInput.value, x: chunkX, z: chunkZ, radius, snow: snowInput.checked ? '1' : '0', layers: combinedFeatures ? selected.join(',') : '', lod, feature_stride: featureStride });
+      const query = new URLSearchParams({ version: versionInput.value, seed: seedInput.value, x: chunkX, z: chunkZ, radius, snow: snowInput.checked ? '1' : '0', layers: combinedFeatures ? selected.join(',') : '', lod, feature_stride: featureStride });
       status.textContent = message;
       try {
         const response = await fetch(`/map?${query}`, { signal: activeController.signal });
@@ -453,6 +465,7 @@
 
     document.getElementById('generate').addEventListener('click', generate);
     seedInput.addEventListener('input', rememberSeed);
+    versionInput.addEventListener('change', () => { rememberVersion(); generate(); });
     seedInput.addEventListener('keydown', event => { if (event.key === 'Enter') generate(); });
     [centerXInput, centerZInput].forEach(input => input.addEventListener('input', updateCoordinateTranslation));
     gridInput.addEventListener('change', draw);
@@ -500,6 +513,7 @@
       }
     }, { passive: false });
     restoreSeed();
+    restoreVersion();
     updateCoordinateTranslation();
     resize();
     generate();

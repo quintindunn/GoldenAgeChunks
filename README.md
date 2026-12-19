@@ -103,3 +103,14 @@ The a1.0.5 population pass changes snow placement lookup, but it does not
 change terrain generation. That population-specific change will be added when
 the version's population API is promoted rather than being mixed into the
 shared terrain implementation.
+
+## Version benchmarks
+
+Run the ten-workload version benchmark with:
+
+```sh
+cargo run --release --bin benchmark_versions
+```
+
+The recorded a1.0.4 and a1.0.5-2149 results are in
+[`benchmarks/version-benchmarks.md`](benchmarks/version-benchmarks.md).

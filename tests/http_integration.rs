@@ -1,4 +1,4 @@
-use seedmap::web_api::{render_features_query, render_map_query};
+use seedmap::web_api::{render_features_query, render_map_query, SUPPORTED_VERSIONS};
 
 fn json_number(body: &str, key: &str) -> u32 {
     let marker = format!("\"{key}\":");
@@ -83,4 +83,27 @@ fn sampled_feature_endpoint_returns_exact_dungeons() {
     );
     assert!(body.contains("\"features\":[{\"layer\":\"dungeons\""));
     assert!(!body.contains("cells_packed"));
+}
+
+#[test]
+fn a105_version_is_selectable_and_keeps_verified_terrain_output() {
+    assert_eq!(SUPPORTED_VERSIONS, ["a1.0.4", "a1.0.5"]);
+    let a104 = render_map_query(
+        "version=a1.0.4&seed=12345&x=0&z=0&radius=2&layers=&lod=4&feature_stride=4",
+    );
+    let a105 = render_map_query(
+        "version=a1.0.5&seed=12345&x=0&z=0&radius=2&layers=&lod=4&feature_stride=4",
+    );
+    assert_eq!(a105, a104);
+}
+
+#[test]
+fn a105_version_is_selectable_for_feature_queries() {
+    let a104 = render_features_query(
+        "version=a1.0.4&seed=12345&x=0&z=0&radius=8&layers=dungeons&feature_stride=1",
+    );
+    let a105 = render_features_query(
+        "version=a1.0.5&seed=12345&x=0&z=0&radius=8&layers=dungeons&feature_stride=1",
+    );
+    assert_eq!(a105, a104);
 }

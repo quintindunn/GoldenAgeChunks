@@ -3,8 +3,11 @@
 use crate::{parse_seed, A104TerrainGenerator, FeatureLayer};
 use std::collections::HashMap;
 
+pub const SUPPORTED_VERSIONS: [&str; 2] = ["a1.0.4", "a1.0.5"];
+
 pub fn render_map_query(query: &str) -> String {
     let parameters = query_parameters(query);
+    let version = requested_version(&parameters);
     let seed = parse_seed(parameters.get("seed").map(String::as_str).unwrap_or("0"));
     let center_x = parameters
         .get("x")
@@ -22,7 +25,7 @@ pub fn render_map_query(query: &str) -> String {
     let snow_covered = snow_parameter(&parameters);
     let diameter = radius * 2;
     let layers = requested_feature_layers(&parameters, false);
-    let mut generator = A104TerrainGenerator::with_snow_covered(seed, snow_covered);
+    let mut generator = generator_for_version(version, seed, snow_covered);
     let min_chunk_x = center_x - radius as i32;
     let min_chunk_z = center_z - radius as i32;
     let sample_step = parameters
@@ -67,6 +70,7 @@ pub fn render_map_query(query: &str) -> String {
 
 pub fn render_features_query(query: &str) -> String {
     let parameters = query_parameters(query);
+    let version = requested_version(&parameters);
     let seed = parse_seed(parameters.get("seed").map(String::as_str).unwrap_or("0"));
     let center_x = parameters
         .get("x")
@@ -88,7 +92,7 @@ pub fn render_features_query(query: &str) -> String {
         .unwrap_or(1)
         .clamp(1, 64);
     let diameter = radius * 2;
-    let mut generator = A104TerrainGenerator::with_snow_covered(seed, snow_parameter(&parameters));
+    let mut generator = generator_for_version(version, seed, snow_parameter(&parameters));
     let features = if feature_stride > 1 {
         generator.query_features_sampled(
             center_x - radius as i32,
@@ -108,6 +112,23 @@ pub fn render_features_query(query: &str) -> String {
         )
     };
     features.to_json()
+}
+
+fn requested_version(parameters: &HashMap<String, String>) -> &'static str {
+    match parameters.get("version").map(String::as_str) {
+        Some("a1.0.5") | Some("a1.0.5-2149") => SUPPORTED_VERSIONS[1],
+        Some("a1.0.4") => SUPPORTED_VERSIONS[0],
+        _ => SUPPORTED_VERSIONS[0],
+    }
+}
+
+fn generator_for_version(version: &str, seed: i64, snow_covered: bool) -> A104TerrainGenerator {
+    match version {
+        // a1.0.5-2149 has the same terrain implementation as a1.0.4. Its
+        // population-specific snow change will get its own generator mode.
+        "a1.0.4" | "a1.0.5" => A104TerrainGenerator::with_snow_covered(seed, snow_covered),
+        _ => unreachable!("version was normalized before generator creation"),
+    }
 }
 
 fn snow_parameter(parameters: &HashMap<String, String>) -> bool {
