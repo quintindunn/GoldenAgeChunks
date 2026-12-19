@@ -101,13 +101,21 @@ fn a1011_version_adds_clay_and_reed_layers() {
     assert!(clay.contains("\"features\":["));
     assert!(clay.contains("\"layer\":\"clay\""));
 
-    let found_reeds = [0, 1, -1, 12345, 987654321].into_iter().any(|seed| {
-        let reeds = render_features_query(&format!(
-            "version=a1.0.11&seed={seed}&x=0&z=0&radius=8&layers=reeds&feature_stride=1"
-        ));
-        reeds.contains("\"layer\":\"reeds\"")
-    });
-    assert!(found_reeds, "at least one validation seed should generate reeds");
+    let reeds_a1011 = render_features_query(
+        "version=a1.0.11&seed=0&x=0&z=0&radius=8&layers=reeds&feature_stride=1",
+    );
+    let reeds_a1012 = render_features_query(
+        "version=a1.0.12&seed=0&x=0&z=0&radius=8&layers=reeds&feature_stride=1",
+    );
+    let reed_marker = "\"layer\":\"reeds\"";
+    assert!(reeds_a1011.matches(reed_marker).count() > 0);
+    assert!(reeds_a1012.matches(reed_marker).count() > 0);
+    assert_eq!(reeds_a1012, reeds_a1011);
+
+    let sampled_map = render_map_query(
+        "version=a1.0.12&seed=0&x=0&z=0&radius=8&layers=reeds&lod=2&feature_stride=1",
+    );
+    assert!(sampled_map.matches(reed_marker).count() > 0);
 }
 
 #[test]
