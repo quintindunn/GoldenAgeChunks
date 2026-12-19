@@ -137,6 +137,21 @@ impl PopulationWorld {
         0
     }
 
+    pub(crate) fn top_solid_or_liquid_height(&self, x: i32, z: i32) -> i32 {
+        for y in (0..128).rev() {
+            let block = self.get(x, y, z);
+            if is_solid_block(block)
+                || matches!(
+                    block,
+                    BLOCK_WATER_MOVING | BLOCK_WATER_STILL | BLOCK_LAVA_MOVING
+                )
+            {
+                return y + 1;
+            }
+        }
+        -1
+    }
+
     pub(crate) fn is_solid(&self, x: i32, y: i32, z: i32) -> bool {
         is_solid_block(self.get(x, y, z))
     }
@@ -159,6 +174,7 @@ fn is_solid_block(block: u8) -> bool {
             | BLOCK_RED_FLOWER
             | BLOCK_BROWN_MUSHROOM
             | BLOCK_RED_MUSHROOM
+            | BLOCK_CACTUS
             | 50
             | 51
             | 55
@@ -290,6 +306,34 @@ pub(crate) fn generate_flower(
         };
         if world.get(px, py, pz) == BLOCK_AIR && can_stay {
             world.set(px, py, pz, flower);
+        }
+    }
+}
+
+pub(crate) fn generate_cactus(world: &mut PopulationWorld, random: &mut JavaRandom, x: i32, y: i32, z: i32) {
+    for _ in 0..10 {
+        let px = x + random.next_int(8) - random.next_int(8);
+        let py = y + random.next_int(4) - random.next_int(4);
+        let pz = z + random.next_int(8) - random.next_int(8);
+        if world.get(px, py, pz) != BLOCK_AIR {
+            continue;
+        }
+        let height_bound = random.next_int(3) + 1;
+        let height = 1 + random.next_int(height_bound);
+        for offset in 0..height {
+            let block_y = py + offset;
+            let horizontal_clear = [
+                (px - 1, block_y, pz),
+                (px + 1, block_y, pz),
+                (px, block_y, pz - 1),
+                (px, block_y, pz + 1),
+            ]
+            .into_iter()
+            .all(|(nx, ny, nz)| !world.is_solid(nx, ny, nz));
+            let below = world.get(px, block_y - 1, pz);
+            if horizontal_clear && (below == BLOCK_CACTUS || below == BLOCK_SAND) {
+                world.set(px, block_y, pz, BLOCK_CACTUS);
+            }
         }
     }
 }

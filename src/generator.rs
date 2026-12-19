@@ -4,10 +4,11 @@ use crate::constants::*;
 use crate::features::{chunk_seed, collect_feature_points, surface_from_blocks};
 use crate::noise::{JavaRandom, NoiseBuffers, NoiseGeneratorOctaves};
 use crate::population::{
-    generate_dungeon, generate_flower, generate_liquid, generate_minable, generate_tree,
-    skip_minable, PopulationStage, PopulationWorld,
+    generate_cactus, generate_dungeon, generate_flower, generate_liquid, generate_minable,
+    generate_tree, skip_minable, PopulationStage, PopulationWorld,
 };
 use crate::types::*;
+use crate::big_tree::BigTree;
 
 /// The a1.0.4 terrain generator.
 ///
@@ -19,6 +20,7 @@ use crate::types::*;
 pub struct A104TerrainGenerator {
     pub(crate) world_seed: i64,
     pub(crate) snow_covered: bool,
+    pub(crate) version: MinecraftVersion,
     pub(crate) rand: JavaRandom,
     pub(crate) noise_gen1: NoiseGeneratorOctaves,
     pub(crate) noise_gen2: NoiseGeneratorOctaves,
@@ -33,17 +35,29 @@ pub struct A104TerrainGenerator {
 
 impl A104TerrainGenerator {
     pub fn new(world_seed: i64) -> Self {
-        Self::with_snow_covered(world_seed, false)
+        Self::with_version(world_seed, MinecraftVersion::A104, false)
     }
 
     /// Construct a generator with the world-level snow flag used by a1.0.4.
     /// New worlds choose this flag outside the chunk generator and save it in
     /// level.dat, so callers must supply it when reproducing an existing save.
     pub fn with_snow_covered(world_seed: i64, snow_covered: bool) -> Self {
+        Self::with_version(world_seed, MinecraftVersion::A104, snow_covered)
+    }
+
+    /// Construct a generator for a supported version. Versions that share
+    /// terrain reuse the same terrain/noise path and only vary population
+    /// behavior where the reference source differs.
+    pub fn with_version(
+        world_seed: i64,
+        version: MinecraftVersion,
+        snow_covered: bool,
+    ) -> Self {
         let mut rand = JavaRandom::new(world_seed);
         Self {
             world_seed,
             snow_covered,
+            version,
             rand: JavaRandom::new(world_seed),
             noise_gen1: NoiseGeneratorOctaves::new(&mut rand, 16),
             noise_gen2: NoiseGeneratorOctaves::new(&mut rand, 16),
@@ -63,6 +77,10 @@ impl A104TerrainGenerator {
 
     pub fn snow_covered(&self) -> bool {
         self.snow_covered
+    }
+
+    pub fn version(&self) -> MinecraftVersion {
+        self.version
     }
 
     /// Generate terrain and surface replacement without carving caves.
@@ -219,6 +237,7 @@ impl A104TerrainGenerator {
         Self {
             world_seed: self.world_seed,
             snow_covered: self.snow_covered,
+            version: self.version,
             rand: self.rand.clone(),
             noise_gen1: self.noise_gen1.clone(),
             noise_gen2: self.noise_gen2.clone(),
@@ -353,11 +372,17 @@ impl A104TerrainGenerator {
         if self.rand.next_int(10) == 0 {
             tree_count += 1;
         }
+        let use_big_tree = self.version == MinecraftVersion::A106 && self.rand.next_int(10) == 0;
+        let mut big_tree = use_big_tree.then(BigTree::new);
         for _ in 0..tree_count {
             let x = origin_x + self.rand.next_int(16) + 8;
             let z = origin_z + self.rand.next_int(16) + 8;
             let y = world.height_value(x, z);
-            generate_tree(world, &mut self.rand, x, y, z);
+            if let Some(big_tree) = big_tree.as_mut() {
+                big_tree.generate(world, &mut self.rand, x, y, z);
+            } else {
+                generate_tree(world, &mut self.rand, x, y, z);
+            }
         }
 
         if stage == PopulationStage::Trees {
@@ -380,6 +405,12 @@ impl A104TerrainGenerator {
             let (x, y, z) = self.next_population_position(origin_x, origin_z, 8, 128, 8);
             generate_flower(world, &mut self.rand, x, y, z, BLOCK_RED_MUSHROOM);
         }
+        if self.version == MinecraftVersion::A106 {
+            let x = origin_x + self.rand.next_int(16) + 8;
+            let y = self.rand.next_int(128);
+            let z = origin_z + self.rand.next_int(16) + 8;
+            generate_cactus(world, &mut self.rand, x, y, z);
+        }
         if stage == PopulationStage::Vegetation {
             return;
         }
@@ -401,7 +432,12 @@ impl A104TerrainGenerator {
         if self.snow_covered {
             for x in (origin_x + 8)..(origin_x + 24) {
                 for z in (origin_z + 8)..(origin_z + 24) {
-                    let y = world.height_value(x, z);
+                    let y = match self.version {
+                        MinecraftVersion::A104 => world.height_value(x, z),
+                        MinecraftVersion::A105 | MinecraftVersion::A106 => {
+                            world.top_solid_or_liquid_height(x, z)
+                        }
+                    };
                     if y > 0
                         && y < 128
                         && world.get(x, y, z) == BLOCK_AIR

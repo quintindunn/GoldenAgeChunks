@@ -5,8 +5,9 @@ The project exposes two APIs:
 - a Rust library for fast in-process generation and queries;
 - a small local HTTP API used by the web viewer.
 
-Both APIs use the verified a1.0.4 terrain implementation for `a1.0.4` and
-`a1.0.5` until a later version needs different generation code.
+All currently supported versions share the verified a1.0.4 terrain/cave path.
+Population behavior is version-aware: a1.0.5 uses its snow-placement change,
+and a1.0.6 additionally supports big trees and cactus generation.
 
 ## Rust API
 
@@ -14,7 +15,7 @@ Add the library from this repository and import the public types from the
 `seedmap` crate:
 
 ```rust
-use seedmap::{A104TerrainGenerator, FeatureLayer};
+use seedmap::{A104TerrainGenerator, FeatureLayer, MinecraftVersion};
 
 let mut generator = A104TerrainGenerator::new(12345);
 let chunk = generator.generate_terrain_chunk_blocks(0, 0);
@@ -40,10 +41,20 @@ pub fn A104TerrainGenerator::with_snow_covered(
     world_seed: i64,
     snow_covered: bool,
 ) -> Self
+pub fn A104TerrainGenerator::with_version(
+    world_seed: i64,
+    version: MinecraftVersion,
+    snow_covered: bool,
+) -> Self
 ```
 
 `new` creates a normal world. `with_snow_covered` reproduces the old
-world-level `snowCovered` setting when it is known from a save.
+world-level `snowCovered` setting when it is known from a save. Use
+`with_version` when population behavior must match a specific supported
+version; terrain-only methods remain shared where the reference versions have
+identical terrain code.
+
+Supported version values are `MinecraftVersion::A104`, `A105`, and `A106`.
 
 ### Chunk generation
 
@@ -158,7 +169,7 @@ The HTTP server is intentionally local and is not an external service.
 | Parameter | Default | Meaning |
 |---|---:|---|
 | `seed` | `0` | Numeric or text world seed. |
-| `version` | `a1.0.4` | `a1.0.4`, `a1.0.5`, or alias `a1.0.5-2149`. Unknown values fall back to `a1.0.4`. |
+| `version` | `a1.0.4` | `a1.0.4`, `a1.0.5`, `a1.0.6`, or alias `a1.0.5-2149`. Unknown values fall back to `a1.0.4`. |
 | `x` | `0` | Center chunk X coordinate. |
 | `z` | `0` | Center chunk Z coordinate. |
 | `radius` | `4` | Half-width/half-depth in chunks; clamped to `1..256`. The result is `2 * radius` chunks wide and deep. |
@@ -183,6 +194,12 @@ Example sampled map with exact dungeon overlay points:
 
 ```text
 /map?seed=12345&version=a1.0.5&x=0&z=0&radius=32&layers=dungeons&lod=16&feature_stride=16
+```
+
+The a1.0.6 version is selected the same way:
+
+```text
+/map?seed=12345&version=a1.0.6&x=0&z=0&radius=2&layers=trees,vegetation&lod=1
 ```
 
 The response has this shape:

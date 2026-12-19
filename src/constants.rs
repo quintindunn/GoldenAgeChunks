@@ -24,6 +24,7 @@ pub(crate) const BLOCK_YELLOW_FLOWER: u8 = 37;
 pub(crate) const BLOCK_RED_FLOWER: u8 = 38;
 pub(crate) const BLOCK_BROWN_MUSHROOM: u8 = 39;
 pub(crate) const BLOCK_RED_MUSHROOM: u8 = 40;
+pub(crate) const BLOCK_CACTUS: u8 = 81;
 pub(crate) const BLOCK_COBBLESTONE: u8 = 4;
 pub(crate) const BLOCK_MOSSY_COBBLESTONE: u8 = 48;
 pub(crate) const BLOCK_MOB_SPAWNER: u8 = 52;

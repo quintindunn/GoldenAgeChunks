@@ -6,6 +6,7 @@
 //! query chunks directly without going through HTTP.
 
 mod caves;
+mod big_tree;
 mod constants;
 mod features;
 mod generator;

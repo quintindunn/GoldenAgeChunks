@@ -1,4 +1,4 @@
-use seedmap::A104TerrainGenerator;
+use seedmap::{A104TerrainGenerator, MinecraftVersion};
 use std::env;
 use std::io::{self, Write};
 
@@ -30,8 +30,13 @@ fn main() -> io::Result<()> {
         })?;
     let snow_covered = args.next().as_deref() == Some("1");
     let populated = args.next().as_deref() == Some("populated");
+    let version = match args.next().as_deref() {
+        Some("a1.0.5") => MinecraftVersion::A105,
+        Some("a1.0.6") => MinecraftVersion::A106,
+        _ => MinecraftVersion::A104,
+    };
 
-    let mut generator = A104TerrainGenerator::with_snow_covered(seed, snow_covered);
+    let mut generator = A104TerrainGenerator::with_version(seed, version, snow_covered);
     let chunk = if populated {
         generator.generate_populated_chunk(chunk_x, chunk_z)
     } else {
