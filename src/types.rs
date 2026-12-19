@@ -18,6 +18,7 @@ pub enum MinecraftVersion {
     A1012,
     A1013,
     A1015,
+    A1017_02,
 }
 
 impl MinecraftVersion {
@@ -36,6 +37,7 @@ impl MinecraftVersion {
             Self::A1012 => "a1.0.12",
             Self::A1013 => "a1.0.13",
             Self::A1015 => "a1.0.15",
+            Self::A1017_02 => "a1.0.17_02",
         }
     }
 
@@ -53,16 +55,20 @@ impl MinecraftVersion {
                 | Self::A1012
                 | Self::A1013
                 | Self::A1015
+                | Self::A1017_02
         )
     }
 
     pub(crate) fn uses_a1011_population(self) -> bool {
-        matches!(self, Self::A1011 | Self::A1012 | Self::A1013 | Self::A1015)
+        matches!(
+            self,
+            Self::A1011 | Self::A1012 | Self::A1013 | Self::A1015 | Self::A1017_02
+        )
     }
 
     pub(crate) fn dungeon_attempts(self) -> u32 {
         match self {
-            Self::A1015 => 8,
+            Self::A1015 | Self::A1017_02 => 8,
             _ => 4,
         }
     }
