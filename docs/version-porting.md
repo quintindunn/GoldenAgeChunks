@@ -181,6 +181,51 @@ After the branch is complete, summarize the reference branch/commit, Java
 runtime, compatibility classification, validators run, benchmark results, and
 any known limitations.
 
+## 9. Merge into `main`
+
+Do not merge until the branch is clean and all version-specific validation has
+passed. A local-only Git repository cannot create a pull request by itself; it
+needs a configured hosted remote such as GitHub or Forgejo and credentials with
+permission to push and open the PR. If such a remote is configured, push the
+branch and open a PR targeting `main`:
+
+```sh
+git push --set-upstream origin codex/<version>-port
+```
+
+The PR description should include the compatibility classification, reference
+checkout and Java runtime, differential-test results, benchmark results, and
+known limitations. Review the complete diff, confirm that the reference
+checkout was not changed, and wait for the normal CI checks and review before
+merging.
+
+For a local-only repository, merge the completed branch directly:
+
+```sh
+git switch main
+git merge --no-ff codex/<version>-port
+```
+
+Resolve conflicts by preserving the version's tests and the project's
+generation-cost rules. After the merge, run the tests and relevant reference
+validator again from `main`:
+
+```sh
+cargo test
+bash tools/validate_<version>.sh /path/to/MinecraftVersions-<version>
+git status
+```
+
+Only delete the feature branch after the merged `main` branch is verified:
+
+```sh
+git branch -d codex/<version>-port
+```
+
+If a remote branch or pull request was used, remove the remote branch only
+after the merge has been confirmed and the project’s branch-retention policy
+allows it.
+
 ## Definition of done
 
 A version is ready when all of the following are true:
@@ -192,4 +237,6 @@ A version is ready when all of the following are true:
 - Rust and HTTP integration tests pass;
 - the viewer can select the version without stale state;
 - terrain-only and overlay-enabled benchmarks are recorded; and
-- the API and version-porting documentation describe the resulting behavior.
+- the API and version-porting documentation describe the resulting behavior;
+- the branch has been reviewed and merged into `main`; and
+- the merged `main` branch passes the final test and validation run.
