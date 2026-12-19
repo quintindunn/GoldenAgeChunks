@@ -150,7 +150,7 @@ impl A104TerrainGenerator {
         let max_chunk_x = coordinates.iter().map(|(x, _)| *x).max().unwrap();
         let min_chunk_z = coordinates.iter().map(|(_, z)| *z).min().unwrap();
         let max_chunk_z = coordinates.iter().map(|(_, z)| *z).max().unwrap();
-        const TILE_SIZE: i32 = 4;
+        const TILE_SIZE: i32 = 8;
         let mut tiles = Vec::new();
         for tile_x in (min_chunk_x..=max_chunk_x).step_by(TILE_SIZE as usize) {
             for tile_z in (min_chunk_z..=max_chunk_z).step_by(TILE_SIZE as usize) {
