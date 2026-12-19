@@ -10,6 +10,7 @@ pub enum MinecraftVersion {
     A106,
     A10601,
     A10603,
+    A107,
 }
 
 impl MinecraftVersion {
@@ -20,11 +21,12 @@ impl MinecraftVersion {
             Self::A106 => "a1.0.6",
             Self::A10601 => "a1.0.6_01",
             Self::A10603 => "a1.0.6_03",
+            Self::A107 => "a1.0.7",
         }
     }
 
     pub(crate) fn uses_a106_population(self) -> bool {
-        matches!(self, Self::A106 | Self::A10601 | Self::A10603)
+        matches!(self, Self::A106 | Self::A10601 | Self::A10603 | Self::A107)
     }
 }
 
