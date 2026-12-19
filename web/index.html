@@ -110,6 +110,24 @@
     let activeFeatureController = null;
     let loadingRegion = false;
     let loadingFeatures = false;
+    let requestedLod = null;
+
+    // LOD follows the zoom scale rather than the viewport dimensions. This
+    // keeps a given visual scale recognizable on narrow and wide screens.
+    function lodForZoom() {
+      if (zoom >= 4) return 1;
+      if (zoom >= 1.5) return 4;
+      return 16;
+    }
+
+    function displayedLod() {
+      return region?.sample_step || 1;
+    }
+
+    function lodNeedsReload() {
+      const desired = lodForZoom();
+      return desired !== (requestedLod ?? displayedLod());
+    }
 
     const blockNames = {
       0: 'Air', 1: 'Stone', 2: 'Grass', 3: 'Dirt', 7: 'Bedrock',
@@ -366,7 +384,8 @@
       const chunkZ = worldToChunk(centerZ);
       const radius = requiredRadius();
       const selected = selectedFeatureLayers();
-      const lod = radius >= 24 ? 16 : radius >= 16 ? 4 : 1;
+      const lod = lodForZoom();
+      requestedLod = lod;
       const featureStride = radius >= 24 ? 16 : radius >= 16 ? 8 : 1;
       const combinedFeatures = lod === 1;
       const query = new URLSearchParams({ seed: seedInput.value, x: chunkX, z: chunkZ, radius, snow: snowInput.checked ? '1' : '0', layers: combinedFeatures ? selected.join(',') : '', lod, feature_stride: featureStride });
@@ -377,6 +396,7 @@
         const nextRegion = await response.json();
         if (serial !== requestSerial) return;
         region = nextRegion;
+        requestedLod = null;
         decodeSurface(region);
         const sampleText = region.sample_step > 1 ? ` · ${region.sample_step}× LOD` : '';
         status.textContent = `Seed ${seedInput.value || '0'} · ${region.width}×${region.depth} blocks · ${region.features.length} feature points${sampleText} · center ${centerX}, ${centerZ} · chunk ${chunkX}, ${chunkZ}`;
@@ -388,7 +408,10 @@
           loadFeatures(serial, featureQuery, centerX, centerZ, chunkX, chunkZ, sampleText);
         }
       } catch (error) {
-        if (error.name !== 'AbortError' && serial === requestSerial) status.textContent = `Generation failed: ${error.message}`;
+        if (serial === requestSerial) {
+          requestedLod = null;
+          if (error.name !== 'AbortError') status.textContent = `Generation failed: ${error.message}`;
+        }
       } finally {
         if (serial === requestSerial) {
           loadingRegion = false;
@@ -471,7 +494,11 @@
       viewCenterZ += (event.offsetY - canvas.clientHeight / 2) * factor / zoom;
       updateCenterInputsFromView();
       draw();
-      scheduleRegionCheck();
+      if (lodNeedsReload()) {
+        loadRegion(`Loading ${lodForZoom()}× terrain detail…`);
+      } else {
+        scheduleRegionCheck();
+      }
     }, { passive: false });
     restoreSeed();
     updateCoordinateTranslation();
