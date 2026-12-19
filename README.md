@@ -4,7 +4,7 @@ Local Chunkbase-style tooling for early Minecraft world generation, written in R
 
 ## First milestone
 
-The current milestone ports the terrain and noise path from the `a1.0.4` branch of the local `MinecraftVersions` repository. It provides:
+The current milestone ports the terrain and noise path from the `a1.0.4` branch of the local `MinecraftVersions` repository. It also verifies that the next `a1.0.5-2149` terrain implementation is unchanged, so both versions can share this terrain path while later population differences remain isolated. It provides:
 
 - a reusable Rust library for deterministic chunk and rectangular range queries;
 - explicit terrain-only and cave-aware generation APIs, so callers do not pay
@@ -89,3 +89,17 @@ bash tools/validate_a104_population.sh /path/to/MinecraftVersions-a1.0.4
 
 That comparison includes the original population ordering and exact block edits
 across chunk borders.
+
+The a1.0.5-2149 and a1.0.5_01 sources have the same `generateTerrain`
+implementation as a1.0.4. The dedicated validator protects that compatibility
+against either next-version reference, including caves and both snow flag
+states:
+
+```sh
+bash tools/validate_a105.sh /path/to/MinecraftVersions-a1.0.5-reference
+```
+
+The a1.0.5 population pass changes snow placement lookup, but it does not
+change terrain generation. That population-specific change will be added when
+the version's population API is promoted rather than being mixed into the
+shared terrain implementation.
