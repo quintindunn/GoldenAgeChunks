@@ -85,6 +85,46 @@ impl NoiseGeneratorOctaves {
         }
     }
 
+    pub(crate) fn generate_noise_octaves_into_spaced_with_y_step(
+        &mut self,
+        x: f64,
+        y: f64,
+        z: f64,
+        x_size: usize,
+        y_size: usize,
+        z_size: usize,
+        x_scale: f64,
+        y_scale: f64,
+        z_scale: f64,
+        x_step: usize,
+        y_step: usize,
+        z_step: usize,
+        result: &mut Vec<f64>,
+    ) {
+        result.resize(x_size * y_size * z_size, 0.0);
+        result.fill(0.0);
+        let mut amplitude = 1.0;
+        for generator in &self.generators {
+            generator.populate_noise_array_with_y_step(
+                result,
+                x,
+                y,
+                z,
+                x_size,
+                y_size,
+                z_size,
+                x_scale * amplitude,
+                y_scale * amplitude,
+                z_scale * amplitude,
+                amplitude,
+                x_step,
+                y_step,
+                z_step,
+            );
+            amplitude /= 2.0;
+        }
+    }
+
     pub(crate) fn generate_noise_2d(&mut self, x: f64, z: f64) -> f64 {
         let mut result = 0.0;
         let mut amplitude = 1.0;
@@ -142,6 +182,29 @@ impl NoiseGeneratorPerlin {
         x_step: usize,
         z_step: usize,
     ) {
+        self.populate_noise_array_with_y_step(
+            result, x, y, z, x_size, y_size, z_size, x_scale, y_scale, z_scale, amplitude,
+            x_step, 1, z_step,
+        );
+    }
+
+    fn populate_noise_array_with_y_step(
+        &self,
+        result: &mut [f64],
+        x: f64,
+        y: f64,
+        z: f64,
+        x_size: usize,
+        y_size: usize,
+        z_size: usize,
+        x_scale: f64,
+        y_scale: f64,
+        z_scale: f64,
+        amplitude: f64,
+        x_step: usize,
+        y_step: usize,
+        z_step: usize,
+    ) {
         let inverse_amplitude = 1.0 / amplitude;
         let mut index = 0;
         let mut previous_y = -1;
@@ -165,7 +228,7 @@ impl NoiseGeneratorPerlin {
                 let z_fade = fade(z_fraction);
 
                 for y_index in 0..y_size {
-                    let y_coord = (y + y_index as f64) * y_scale + self.y_coord;
+                    let y_coord = (y + y_index as f64 * y_step as f64) * y_scale + self.y_coord;
                     let y_floor = y_coord.floor() as i32;
                     let y_hash = y_floor & 255;
                     let y_fraction = y_coord - y_floor as f64;
