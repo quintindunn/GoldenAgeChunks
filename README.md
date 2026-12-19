@@ -12,7 +12,7 @@ The current milestone ports the terrain and noise path from the `a1.0.4` branch 
 - numeric and text seed parsing compatible with Java's old string hash behavior;
 - a local web viewer with persistent seed input, version selection, world-coordinate navigation with automatic chunk translation, buffered viewport loading, panning, zooming, hover inspection, a chunk grid, and height shading;
 - a top-down surface map using the original terrain, cave, and population algorithms;
-- a populated-chunk API covering a1.0.4–a1.0.13 and a1.0.15 ores, dungeons, monoliths, trees, flowers,
+- a populated-chunk API covering a1.0.4–a1.0.13, a1.0.15, and a1.0.17_02 ores, dungeons, monoliths, trees, flowers,
   mushrooms, clay deposits, reeds, liquid springs, snow placement, a1.0.6 big
   trees, and cactus;
 - a feature query API for world-space ore, tree, vegetation, dungeon, monolith,
@@ -126,6 +126,7 @@ bash tools/validate_a1011.sh /path/to/MinecraftVersions-a1.0.11
 bash tools/validate_a1012.sh /path/to/MinecraftVersions-a1.0.12
 bash tools/validate_a1013.sh /path/to/MinecraftVersions-a1.0.13
 bash tools/validate_a1015.sh /path/to/MinecraftVersions-a1.0.15
+bash tools/validate_a1017_02.sh /path/to/MinecraftVersions-a1.0.17_02
 ```
 
 The a1.0.11 validator checks its clay and reed population passes against the
@@ -141,6 +142,12 @@ paths plus the changed dungeon population count against the a1.0.15 compiled
 reference using Java 8. Its `ChunkProviderGenerate` population pass makes
 eight dungeon attempts instead of four.
 
+a1.0.17_02 is selectable and shares the verified a1.0.15 terrain, cave, and
+population implementation. Its reference source extracts cave generation into
+`MapGenBase`/`MapGenCaves` without changing generated chunk bytes. Its dedicated
+validator compares terrain-only and populated chunks against the compiled
+reference using Java 8.
+
 The a1.0.5 and a1.0.6 population passes use the newer top-solid-or-liquid snow
 lookup. a1.0.6 also selects the original big-tree generator on 10% of
 population passes and adds its cactus pass. These differences are isolated
@@ -154,5 +161,5 @@ Run the ten-workload version benchmark with:
 cargo run --release --bin benchmark_versions
 ```
 
-The recorded a1.0.4, a1.0.5-2149, a1.0.6, a1.0.6_01, a1.0.6_03, a1.0.7, a1.0.8_01, a1.0.9, a1.0.10, a1.0.11, a1.0.12, a1.0.13, and a1.0.15 results are in
+The recorded a1.0.4, a1.0.5-2149, a1.0.6, a1.0.6_01, a1.0.6_03, a1.0.7, a1.0.8_01, a1.0.9, a1.0.10, a1.0.11, a1.0.12, a1.0.13, a1.0.15, and a1.0.17_02 results are in
 [`benchmarks/version-benchmarks.md`](benchmarks/version-benchmarks.md).

@@ -8,6 +8,7 @@ Recorded 2026-12-19 with Rust `1.99.1` on Linux `7.0.0-48-generic x86_64`.
 - Times are local wall-clock milliseconds; lower is better.
 - a1.0.5-2149 shares the verified a1.0.4 terrain path.
 - a1.0.6 shares the terrain path but includes its version-specific population behavior.
+- a1.0.17_02 shares the verified a1.0.15 generation path; its cave refactor does not change the output bytes.
 
 ## Workloads
 
@@ -235,3 +236,21 @@ which advances the shared population RNG.
 | a1.0.15 | `dungeon_query_radius32` | 2 | 668.066 | 691.095 | 679.580 | 691.095 | `17061997315275481356` |
 | a1.0.15 | `ore_tree_query_8x8` | 3 | 74.161 | 74.550 | 74.905 | 76.003 | `16017645458475934859` |
 | a1.0.15 | `populated_region_dungeons_trees` | 2 | 75.007 | 75.230 | 75.118 | 75.230 | `4489338959260836828` |
+
+The following a1.0.17_02 measurements were recorded with the same command and
+workloads on 2026-12-19. Its checksums match a1.0.15 because the reference
+only extracts the existing cave generator into separate map-generation
+classes.
+
+| Version | Case | Iterations | Min (ms) | Median (ms) | Mean (ms) | Max (ms) | Checksum |
+|---|---|---:|---:|---:|---:|---:|---:|
+| a1.0.17_02 | `terrain_chunk_origin` | 12 | 0.890 | 0.987 | 1.036 | 1.404 | `3454659807738996970` |
+| a1.0.17_02 | `terrain_chunk_negative_far` | 12 | 0.887 | 0.997 | 0.994 | 1.159 | `10606639463681622210` |
+| a1.0.17_02 | `terrain_region_4x4_exact` | 6 | 9.115 | 9.327 | 9.393 | 9.828 | `17275614274961202134` |
+| a1.0.17_02 | `cave_chunk_origin` | 6 | 0.967 | 1.071 | 1.059 | 1.168 | `3435006966198772912` |
+| a1.0.17_02 | `terrain_view_radius32_lod16` | 4 | 90.049 | 93.470 | 93.988 | 100.354 | `11024024572366657417` |
+| a1.0.17_02 | `terrain_view_radius32_lod4` | 4 | 1524.773 | 1553.648 | 1557.092 | 1604.503 | `5776497523564180438` |
+| a1.0.17_02 | `populated_chunk_all_stages` | 3 | 7.182 | 7.382 | 7.328 | 7.420 | `17121338238221342081` |
+| a1.0.17_02 | `dungeon_query_radius32` | 2 | 576.833 | 577.848 | 577.340 | 577.848 | `17061997315275481356` |
+| a1.0.17_02 | `ore_tree_query_8x8` | 3 | 68.709 | 73.159 | 72.233 | 74.829 | `16017645458475934859` |
+| a1.0.17_02 | `populated_region_dungeons_trees` | 2 | 73.782 | 73.979 | 73.880 | 73.979 | `4489338959260836828` |

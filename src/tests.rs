@@ -4,7 +4,7 @@ use crate::constants::WORLD_HEIGHT;
 use crate::features::{chunk_seed, collect_feature_points, surface_from_blocks};
 use crate::noise::JavaRandom;
 use crate::population::PopulationStage;
-use crate::{parse_seed, A104TerrainGenerator, FeatureLayer};
+use crate::{parse_seed, A104TerrainGenerator, FeatureLayer, MinecraftVersion};
 
 #[test]
 fn java_random_matches_known_value() {
@@ -301,4 +301,31 @@ fn monolith_feature_queries_return_noise_samples_without_population() {
             && (point.world_x + 10050).abs() <= 3
             && (point.world_z + 1943).abs() <= 3
     }));
+}
+
+#[test]
+fn a1017_02_reuses_the_verified_a1015_generation_path() {
+    for seed in [0, 1, 12345, -987654321] {
+        for (chunk_x, chunk_z) in [(0, 0), (1, -1), (-32, 47)] {
+            let mut a1015 =
+                A104TerrainGenerator::with_version(seed, MinecraftVersion::A1015, false);
+            let mut a1017_02 =
+                A104TerrainGenerator::with_version(seed, MinecraftVersion::A1017_02, false);
+            assert_eq!(
+                a1017_02.generate_chunk_blocks(chunk_x, chunk_z),
+                a1015.generate_chunk_blocks(chunk_x, chunk_z),
+                "terrain/caves differ for seed {seed} at ({chunk_x}, {chunk_z})"
+            );
+
+            let mut a1015 =
+                A104TerrainGenerator::with_version(seed, MinecraftVersion::A1015, false);
+            let mut a1017_02 =
+                A104TerrainGenerator::with_version(seed, MinecraftVersion::A1017_02, false);
+            assert_eq!(
+                a1017_02.generate_populated_chunk(chunk_x, chunk_z),
+                a1015.generate_populated_chunk(chunk_x, chunk_z),
+                "population differs for seed {seed} at ({chunk_x}, {chunk_z})"
+            );
+        }
+    }
 }
