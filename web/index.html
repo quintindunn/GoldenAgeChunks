@@ -59,6 +59,14 @@
         <label class="check"><input id="snow" type="checkbox"> Snow-covered world (ice layer)</label>
       </div>
       <div class="group">
+        <div class="hint">Feature overlays</div>
+        <label class="check"><input class="feature-layer" data-layer="ores" type="checkbox"> Ores</label>
+        <label class="check"><input class="feature-layer" data-layer="trees" type="checkbox"> Trees</label>
+        <label class="check"><input class="feature-layer" data-layer="vegetation" type="checkbox"> Flowers &amp; mushrooms</label>
+        <label class="check"><input class="feature-layer" data-layer="dungeons" type="checkbox"> Dungeons</label>
+        <label class="check"><input class="feature-layer" data-layer="liquids" type="checkbox"> Liquid springs</label>
+      </div>
+      <div class="group">
         <div id="status">Enter a seed and generate a map.</div>
         <div id="coordinate-translation" class="hint">World (0, 0) → Chunk (0, 0)</div>
       </div>
@@ -70,7 +78,7 @@
           <span class="swatch" style="background:#7a7a7a"></span><span>Stone</span>
         </div>
       </div>
-      <p class="hint">Drag to pan. Scroll to zoom. Enter world coordinates in blocks; the viewer automatically translates them to the containing chunk. This first milestone renders the a1.0.4 terrain surface from the ported Java noise generator.</p>
+      <p class="hint">Drag to pan. Scroll to zoom. Enter world coordinates in blocks; the viewer automatically translates them to the containing chunk. Feature markers use world X/Z positions; their Y height is available from the feature query API.</p>
     </aside>
   </main>
   <script>
@@ -85,7 +93,9 @@
     const gridInput = document.getElementById('grid');
     const shadeInput = document.getElementById('shade');
     const snowInput = document.getElementById('snow');
+    const featureInputs = [...document.querySelectorAll('.feature-layer')];
     let region = null;
+    let featureRegion = null;
     let zoom = 3;
     let offsetX = 0;
     let offsetZ = 0;
@@ -104,6 +114,22 @@
       const base = colors[cell.b] || [20, 20, 20];
       const shade = shadeInput.checked ? 0.72 + (cell.h / 127) * 0.42 : 1;
       return `rgb(${Math.min(255, base[0] * shade)}, ${Math.min(255, base[1] * shade)}, ${Math.min(255, base[2] * shade)})`;
+    }
+
+    function featureColor(feature) {
+      const colors = {
+        ores: { 14: '#f0c84b', 15: '#c99d85', 16: '#4f4f4f', 56: '#55e4e4', 73: '#e34f4f' },
+        trees: '#4db66a',
+        vegetation: { 37: '#f0d632', 38: '#ed554d', 39: '#a86f49', 40: '#e94d4d' },
+        dungeons: '#b98be8',
+        liquids: { 8: '#4fa8ed', 10: '#ef7b39' }
+      };
+      const layerColor = colors[feature.layer];
+      return typeof layerColor === 'string' ? layerColor : (layerColor[feature.b] || '#ffffff');
+    }
+
+    function selectedFeatureLayers() {
+      return featureInputs.filter(input => input.checked).map(input => input.dataset.layer);
     }
 
     function draw() {
@@ -131,6 +157,22 @@
         for (let z = 0; z <= region.depth; z += 16) {
           const screenZ = startZ + z * zoom + .5;
           context.beginPath(); context.moveTo(0, screenZ); context.lineTo(width, screenZ); context.stroke();
+        }
+      }
+      if (featureRegion) {
+        const selected = new Set(selectedFeatureLayers());
+        for (const feature of featureRegion.features) {
+          if (!selected.has(feature.layer)) continue;
+          const x = startX + (feature.x - region.min_x * 16) * zoom;
+          const z = startZ + (feature.z - region.min_z * 16) * zoom;
+          const size = Math.max(3, Math.min(8, zoom * 1.25));
+          context.fillStyle = featureColor(feature);
+          context.strokeStyle = 'rgba(0, 0, 0, .85)';
+          context.lineWidth = 1;
+          context.beginPath();
+          context.arc(x + zoom / 2, z + zoom / 2, size / 2, 0, Math.PI * 2);
+          context.fill();
+          context.stroke();
         }
       }
     }
@@ -161,11 +203,16 @@
       status.textContent = 'Generating visible chunks…';
       const query = new URLSearchParams({ seed: seedInput.value, x: chunkX, z: chunkZ, radius: 4, snow: snowInput.checked ? '1' : '0' });
       try {
-        const response = await fetch(`/map?${query}`);
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        region = await response.json();
+        const featureQuery = new URLSearchParams(query);
+        featureQuery.set('layers', 'ores,trees,vegetation,dungeons,liquids');
+        const [response, featureResponse] = await Promise.all([
+          fetch(`/map?${query}`),
+          fetch(`/features?${featureQuery}`)
+        ]);
+        if (!response.ok || !featureResponse.ok) throw new Error(`HTTP ${response.status}/${featureResponse.status}`);
+        [region, featureRegion] = await Promise.all([response.json(), featureResponse.json()]);
         offsetX = 0; offsetZ = 0; zoom = Math.max(2, Math.min(5, Math.floor(Math.min(canvas.clientWidth / region.width, canvas.clientHeight / region.depth))));
-        status.textContent = `Seed ${seedInput.value || '0'} · ${region.width}×${region.depth} blocks · world ${worldX}, ${worldZ} · chunk ${chunkX}, ${chunkZ}`;
+        status.textContent = `Seed ${seedInput.value || '0'} · ${region.width}×${region.depth} blocks · ${featureRegion.features.length} feature points · world ${worldX}, ${worldZ} · chunk ${chunkX}, ${chunkZ}`;
         draw();
       } catch (error) {
         status.textContent = `Generation failed: ${error.message}`;
@@ -175,7 +222,7 @@
     document.getElementById('generate').addEventListener('click', generate);
     seedInput.addEventListener('keydown', event => { if (event.key === 'Enter') generate(); });
     [centerXInput, centerZInput].forEach(input => input.addEventListener('input', updateCoordinateTranslation));
-    [gridInput, shadeInput].forEach(input => input.addEventListener('change', draw));
+    [gridInput, shadeInput, ...featureInputs].forEach(input => input.addEventListener('change', draw));
     snowInput.addEventListener('change', generate);
     window.addEventListener('resize', resize);
     canvas.addEventListener('mousedown', event => { drag = { x: event.clientX, z: event.clientY, offsetX, offsetZ }; canvas.classList.add('dragging'); });

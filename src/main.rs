@@ -1,4 +1,4 @@
-use seedmap::{parse_seed, A104TerrainGenerator};
+use seedmap::{parse_seed, A104TerrainGenerator, FeatureLayer};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 
@@ -31,6 +31,49 @@ fn handle_connection(stream: &mut TcpStream) -> std::io::Result<()> {
     let request_line = request.lines().next().unwrap_or_default();
     let path = request_line.split_whitespace().nth(1).unwrap_or("/");
 
+    if let Some(query) = path.strip_prefix("/features?") {
+        let parameters = query_parameters(query);
+        let seed = parse_seed(parameters.get("seed").map(String::as_str).unwrap_or("0"));
+        let center_x = parameters
+            .get("x")
+            .and_then(|value| value.parse::<i32>().ok())
+            .unwrap_or(0);
+        let center_z = parameters
+            .get("z")
+            .and_then(|value| value.parse::<i32>().ok())
+            .unwrap_or(0);
+        let radius = parameters
+            .get("radius")
+            .and_then(|value| value.parse::<u32>().ok())
+            .unwrap_or(4)
+            .clamp(1, 16);
+        let snow_covered = snow_parameter(&parameters);
+        let layers = parameters
+            .get("layers")
+            .map(|value| {
+                value
+                    .split(',')
+                    .filter_map(FeatureLayer::parse)
+                    .collect::<Vec<_>>()
+            })
+            .filter(|layers| !layers.is_empty())
+            .unwrap_or_else(|| FeatureLayer::ALL.to_vec());
+        let diameter = radius * 2;
+        let mut generator = A104TerrainGenerator::with_snow_covered(seed, snow_covered);
+        let features = generator.query_features(
+            center_x - radius as i32,
+            center_z - radius as i32,
+            diameter,
+            diameter,
+            &layers,
+        );
+        return write_response(
+            stream,
+            "application/json; charset=utf-8",
+            &features.to_json(),
+        );
+    }
+
     if let Some(query) = path.strip_prefix("/map?") {
         let parameters = query_parameters(query);
         let seed = parse_seed(parameters.get("seed").map(String::as_str).unwrap_or("0"));
@@ -47,10 +90,7 @@ fn handle_connection(stream: &mut TcpStream) -> std::io::Result<()> {
             .and_then(|value| value.parse::<u32>().ok())
             .unwrap_or(4)
             .clamp(1, 16);
-        let snow_covered = matches!(
-            parameters.get("snow").map(String::as_str),
-            Some("1") | Some("true")
-        );
+        let snow_covered = snow_parameter(&parameters);
         let diameter = radius * 2;
         let mut generator = A104TerrainGenerator::with_snow_covered(seed, snow_covered);
         let region = generator.generate_populated_region(
@@ -63,6 +103,13 @@ fn handle_connection(stream: &mut TcpStream) -> std::io::Result<()> {
     }
 
     write_response(stream, "text/html; charset=utf-8", INDEX_HTML)
+}
+
+fn snow_parameter(parameters: &std::collections::HashMap<String, String>) -> bool {
+    matches!(
+        parameters.get("snow").map(String::as_str),
+        Some("1") | Some("true")
+    )
 }
 
 fn query_parameters(query: &str) -> std::collections::HashMap<String, String> {
