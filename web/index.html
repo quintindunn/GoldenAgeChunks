@@ -42,9 +42,9 @@
       <input id="seed" value="0" aria-label="World seed">
       <label for="version">Version</label>
       <select id="version" aria-label="Minecraft version"><option>a1.0.4</option></select>
-      <label for="center-x">Chunk X</label>
+      <label for="center-x">World X</label>
       <input id="center-x" class="coordinate" value="0" inputmode="numeric">
-      <label for="center-z">Chunk Z</label>
+      <label for="center-z">World Z</label>
       <input id="center-z" class="coordinate" value="0" inputmode="numeric">
       <button id="generate">Generate</button>
     </div>
@@ -60,6 +60,7 @@
       </div>
       <div class="group">
         <div id="status">Enter a seed and generate a map.</div>
+        <div id="coordinate-translation" class="hint">World (0, 0) → Chunk (0, 0)</div>
       </div>
       <div class="group">
         <div class="legend">
@@ -69,7 +70,7 @@
           <span class="swatch" style="background:#7a7a7a"></span><span>Stone</span>
         </div>
       </div>
-      <p class="hint">Drag to pan. Scroll to zoom. Coordinates are chunk coordinates. This first milestone renders the a1.0.4 terrain surface from the ported Java noise generator.</p>
+      <p class="hint">Drag to pan. Scroll to zoom. Enter world coordinates in blocks; the viewer automatically translates them to the containing chunk. This first milestone renders the a1.0.4 terrain surface from the ported Java noise generator.</p>
     </aside>
   </main>
   <script>
@@ -80,6 +81,7 @@
     const seedInput = document.getElementById('seed');
     const centerXInput = document.getElementById('center-x');
     const centerZInput = document.getElementById('center-z');
+    const coordinateTranslation = document.getElementById('coordinate-translation');
     const gridInput = document.getElementById('grid');
     const shadeInput = document.getElementById('shade');
     const snowInput = document.getElementById('snow');
@@ -133,17 +135,37 @@
       }
     }
 
+    function worldToChunk(worldCoordinate) {
+      // Math.floor is important here: world block -1 belongs to chunk -1,
+      // not chunk 0.
+      return Math.floor(worldCoordinate / 16);
+    }
+
+    function readWorldCoordinate(input) {
+      const value = Number.parseInt(input.value, 10);
+      return Number.isFinite(value) ? value : 0;
+    }
+
+    function updateCoordinateTranslation() {
+      const worldX = readWorldCoordinate(centerXInput);
+      const worldZ = readWorldCoordinate(centerZInput);
+      coordinateTranslation.textContent = `World (${worldX}, ${worldZ}) → Chunk (${worldToChunk(worldX)}, ${worldToChunk(worldZ)})`;
+    }
+
     async function generate() {
-      const centerX = Number.parseInt(centerXInput.value, 10) || 0;
-      const centerZ = Number.parseInt(centerZInput.value, 10) || 0;
+      const worldX = readWorldCoordinate(centerXInput);
+      const worldZ = readWorldCoordinate(centerZInput);
+      const chunkX = worldToChunk(worldX);
+      const chunkZ = worldToChunk(worldZ);
+      updateCoordinateTranslation();
       status.textContent = 'Generating visible chunks…';
-      const query = new URLSearchParams({ seed: seedInput.value, x: centerX, z: centerZ, radius: 4, snow: snowInput.checked ? '1' : '0' });
+      const query = new URLSearchParams({ seed: seedInput.value, x: chunkX, z: chunkZ, radius: 4, snow: snowInput.checked ? '1' : '0' });
       try {
         const response = await fetch(`/map?${query}`);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         region = await response.json();
         offsetX = 0; offsetZ = 0; zoom = Math.max(2, Math.min(5, Math.floor(Math.min(canvas.clientWidth / region.width, canvas.clientHeight / region.depth))));
-        status.textContent = `Seed ${seedInput.value || '0'} · ${region.width}×${region.depth} blocks · center chunk ${centerX}, ${centerZ}`;
+        status.textContent = `Seed ${seedInput.value || '0'} · ${region.width}×${region.depth} blocks · world ${worldX}, ${worldZ} · chunk ${chunkX}, ${chunkZ}`;
         draw();
       } catch (error) {
         status.textContent = `Generation failed: ${error.message}`;
@@ -152,6 +174,7 @@
 
     document.getElementById('generate').addEventListener('click', generate);
     seedInput.addEventListener('keydown', event => { if (event.key === 'Enter') generate(); });
+    [centerXInput, centerZInput].forEach(input => input.addEventListener('input', updateCoordinateTranslation));
     [gridInput, shadeInput].forEach(input => input.addEventListener('change', draw));
     snowInput.addEventListener('change', generate);
     window.addEventListener('resize', resize);
@@ -167,6 +190,7 @@
       offsetZ -= (event.offsetY - canvas.clientHeight / 2) * factor;
       draw();
     }, { passive: false });
+    updateCoordinateTranslation();
     resize();
     generate();
   </script>
