@@ -6,8 +6,9 @@ set -euo pipefail
 
 project_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 reference_root=${1:-${MINECRAFT_VERSIONS_A106:-}}
+version=${2:-a1.0.6}
 if [[ -z "$reference_root" ]]; then
-    echo "usage: $0 /path/to/MinecraftVersions-a1.0.6" >&2
+    echo "usage: $0 /path/to/MinecraftVersions-a1.0.6 [version]" >&2
     exit 2
 fi
 
@@ -48,11 +49,11 @@ for populated in 0 1; do
                 rust_output="$build_dir/rust.bin"
                 java_output="$build_dir/java.bin"
                 if [[ "$populated" == 1 ]]; then
-                    "$rust_dump" "$seed" "$chunk_x" "$chunk_z" "$snow" populated a1.0.6 >"$rust_output"
+                    "$rust_dump" "$seed" "$chunk_x" "$chunk_z" "$snow" populated "$version" >"$rust_output"
                     java_class=net.minecraft.src.ReferencePopulatedChunkDump
                     java_args=("$seed" "$chunk_x" "$chunk_z" "$snow")
                 else
-                    "$rust_dump" "$seed" "$chunk_x" "$chunk_z" "$snow" normal a1.0.6 >"$rust_output"
+                    "$rust_dump" "$seed" "$chunk_x" "$chunk_z" "$snow" normal "$version" >"$rust_output"
                     java_class=net.minecraft.src.ReferenceChunkDump
                     java_args=("$seed" "$chunk_x" "$chunk_z" "$snow")
                 fi
@@ -71,4 +72,4 @@ for populated in 0 1; do
     done
 done
 
-echo "Validated $checks terrain/populated chunks against the a1.0.6 reference."
+echo "Validated $checks terrain/populated chunks against the $version reference."

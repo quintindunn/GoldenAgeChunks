@@ -59,7 +59,25 @@ Recorded 2026-12-19 with Rust `1.99.1` on Linux `7.0.0-48-generic x86_64`.
 | a1.0.6 | `ore_tree_query_8x8` | 3 | 65.895 | 66.884 | 66.619 | 67.077 | `7239204532918785488` |
 | a1.0.6 | `populated_region_dungeons_trees` | 2 | 66.373 | 73.382 | 69.878 | 73.382 | `12164415973868777712` |
 
+The following a1.0.6_01 measurements were recorded with the same command and
+workloads on 2026-12-19:
+
+| Version | Case | Iterations | Min (ms) | Median (ms) | Mean (ms) | Max (ms) | Checksum |
+|---|---|---:|---:|---:|---:|---:|---:|
+| a1.0.6_01 | `terrain_chunk_origin` | 12 | 0.894 | 0.945 | 0.955 | 1.033 | `3454659807738996970` |
+| a1.0.6_01 | `terrain_chunk_negative_far` | 12 | 0.855 | 0.972 | 0.961 | 1.019 | `10606639463681622210` |
+| a1.0.6_01 | `terrain_region_4x4_exact` | 6 | 8.961 | 9.365 | 9.243 | 9.447 | `17275614274961202134` |
+| a1.0.6_01 | `cave_chunk_origin` | 6 | 0.955 | 1.072 | 1.044 | 1.112 | `3435006966198772912` |
+| a1.0.6_01 | `terrain_view_radius32_lod16` | 4 | 91.147 | 92.351 | 92.143 | 92.960 | `11024024572366657417` |
+| a1.0.6_01 | `terrain_view_radius32_lod4` | 4 | 1534.628 | 1546.105 | 1553.398 | 1596.360 | `5776497523564180438` |
+| a1.0.6_01 | `populated_chunk_all_stages` | 3 | 7.229 | 7.349 | 7.325 | 7.396 | `16571035251259627478` |
+| a1.0.6_01 | `dungeon_query_radius32` | 2 | 501.769 | 548.429 | 525.099 | 548.429 | `11058528227191926387` |
+| a1.0.6_01 | `ore_tree_query_8x8` | 3 | 69.415 | 69.530 | 70.904 | 73.767 | `7239204532918785488` |
+| a1.0.6_01 | `populated_region_dungeons_trees` | 2 | 66.986 | 67.549 | 67.267 | 67.549 | `12164415973868777712` |
+
 Terrain-only checksums remain identical across the versions. The populated
-checksums diverge for a1.0.6 as expected because its population pass includes
-big trees and cactus. Timing differences are normal local variance; this file
-is intended for trend comparisons after future version or optimizer changes.
+checksums diverge for a1.0.6 and a1.0.6_01 as expected because their population
+passes include big trees and cactus. a1.0.6_01 matches a1.0.6 because its
+reference-only changes do not affect generated chunk bytes. Timing differences
+are normal local variance; this file is intended for trend comparisons after
+future version or optimizer changes.

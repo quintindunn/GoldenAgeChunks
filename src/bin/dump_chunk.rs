@@ -33,6 +33,7 @@ fn main() -> io::Result<()> {
     let version = match args.next().as_deref() {
         Some("a1.0.5") => MinecraftVersion::A105,
         Some("a1.0.6") => MinecraftVersion::A106,
+        Some("a1.0.6_01") => MinecraftVersion::A10601,
         _ => MinecraftVersion::A104,
     };
 

@@ -372,7 +372,7 @@ impl A104TerrainGenerator {
         if self.rand.next_int(10) == 0 {
             tree_count += 1;
         }
-        let use_big_tree = self.version == MinecraftVersion::A106 && self.rand.next_int(10) == 0;
+        let use_big_tree = self.version.uses_a106_population() && self.rand.next_int(10) == 0;
         let mut big_tree = use_big_tree.then(BigTree::new);
         for _ in 0..tree_count {
             let x = origin_x + self.rand.next_int(16) + 8;
@@ -405,7 +405,7 @@ impl A104TerrainGenerator {
             let (x, y, z) = self.next_population_position(origin_x, origin_z, 8, 128, 8);
             generate_flower(world, &mut self.rand, x, y, z, BLOCK_RED_MUSHROOM);
         }
-        if self.version == MinecraftVersion::A106 {
+        if self.version.uses_a106_population() {
             let x = origin_x + self.rand.next_int(16) + 8;
             let y = self.rand.next_int(128);
             let z = origin_z + self.rand.next_int(16) + 8;
@@ -434,7 +434,9 @@ impl A104TerrainGenerator {
                 for z in (origin_z + 8)..(origin_z + 24) {
                     let y = match self.version {
                         MinecraftVersion::A104 => world.height_value(x, z),
-                        MinecraftVersion::A105 | MinecraftVersion::A106 => {
+                        MinecraftVersion::A105
+                        | MinecraftVersion::A106
+                        | MinecraftVersion::A10601 => {
                             world.top_solid_or_liquid_height(x, z)
                         }
                     };
