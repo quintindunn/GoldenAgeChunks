@@ -91,10 +91,26 @@ workloads on 2026-12-19:
 | a1.0.6_03 | `ore_tree_query_8x8` | 3 | 74.757 | 75.472 | 75.827 | 77.251 | `7239204532918785488` |
 | a1.0.6_03 | `populated_region_dungeons_trees` | 2 | 73.301 | 78.214 | 75.758 | 78.214 | `12164415973868777712` |
 
+The following a1.0.7 measurements were recorded with the same command and
+workloads on 2026-12-19:
+
+| Version | Case | Iterations | Min (ms) | Median (ms) | Mean (ms) | Max (ms) | Checksum |
+|---|---|---:|---:|---:|---:|---:|---:|
+| a1.0.7 | `terrain_chunk_origin` | 12 | 0.838 | 0.937 | 0.942 | 1.079 | `3454659807738996970` |
+| a1.0.7 | `terrain_chunk_negative_far` | 12 | 0.872 | 1.065 | 1.003 | 1.152 | `10606639463681622210` |
+| a1.0.7 | `terrain_region_4x4_exact` | 6 | 9.418 | 9.709 | 9.632 | 9.809 | `17275614274961202134` |
+| a1.0.7 | `cave_chunk_origin` | 6 | 0.983 | 1.022 | 1.037 | 1.149 | `3435006966198772912` |
+| a1.0.7 | `terrain_view_radius32_lod16` | 4 | 97.778 | 98.245 | 99.289 | 102.950 | `11024024572366657417` |
+| a1.0.7 | `terrain_view_radius32_lod4` | 4 | 1599.370 | 1664.923 | 1649.663 | 1675.153 | `5776497523564180438` |
+| a1.0.7 | `populated_chunk_all_stages` | 3 | 7.274 | 8.537 | 8.373 | 9.309 | `16571035251259627478` |
+| a1.0.7 | `dungeon_query_radius32` | 2 | 590.007 | 592.954 | 591.481 | 592.954 | `11058528227191926387` |
+| a1.0.7 | `ore_tree_query_8x8` | 3 | 72.798 | 75.152 | 74.800 | 76.450 | `7239204532918785488` |
+| a1.0.7 | `populated_region_dungeons_trees` | 2 | 74.174 | 75.469 | 74.821 | 75.469 | `12164415973868777712` |
+
 Terrain-only checksums remain identical across the versions. The populated
 checksums diverge for a1.0.6 and a1.0.6_01 as expected because their population
 passes include big trees and cactus. a1.0.6_01 matches a1.0.6 because its
 reference-only changes do not affect generated chunk bytes. a1.0.6_03 matches
-the same generation path. Timing differences are normal local variance; this
-file is intended for trend comparisons after future version or optimizer
-changes.
+the same generation path, as does a1.0.7. Timing differences are normal local
+variance; this file is intended for trend comparisons after future version or
+optimizer changes.

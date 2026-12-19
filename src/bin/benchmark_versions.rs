@@ -30,6 +30,7 @@ fn main() {
         "a1.0.6",
         "a1.0.6_01",
         "a1.0.6_03",
+        "a1.0.7",
     ];
     let mut results = Vec::with_capacity(cases.len() * versions.len());
 
@@ -172,6 +173,7 @@ fn generator_for(version: &str, seed: i64) -> A104TerrainGenerator {
         "a1.0.6_03" => {
             A104TerrainGenerator::with_version(seed, MinecraftVersion::A10603, false)
         }
+        "a1.0.7" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A107, false),
         _ => panic!("unsupported benchmark version: {version}"),
     }
 }

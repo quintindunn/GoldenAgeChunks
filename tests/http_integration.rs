@@ -94,7 +94,8 @@ fn a105_version_is_selectable_and_keeps_verified_terrain_output() {
             "a1.0.5",
             "a1.0.6",
             "a1.0.6_01",
-            "a1.0.6_03"
+            "a1.0.6_03",
+            "a1.0.7"
         ]
     );
     let a104 = render_map_query(
@@ -145,7 +146,8 @@ fn a10601_version_is_selectable_and_keeps_a106_generation() {
             "a1.0.5",
             "a1.0.6",
             "a1.0.6_01",
-            "a1.0.6_03"
+            "a1.0.6_03",
+            "a1.0.7"
         ]
     );
     let a106 = render_map_query(
@@ -185,4 +187,23 @@ fn a10603_version_matches_a10601_generation() {
         "version=a1.0.6_03&seed=12345&x=0&z=0&radius=8&layers=trees,vegetation&feature_stride=1",
     );
     assert_eq!(a10603_features, a10601_features);
+}
+
+#[test]
+fn a107_version_matches_a10603_generation() {
+    let a10603 = render_map_query(
+        "version=a1.0.6_03&seed=12345&x=0&z=0&radius=2&layers=&lod=4&feature_stride=4",
+    );
+    let a107 = render_map_query(
+        "version=a1.0.7&seed=12345&x=0&z=0&radius=2&layers=&lod=4&feature_stride=4",
+    );
+    assert_eq!(a107, a10603);
+
+    let a10603_features = render_features_query(
+        "version=a1.0.6_03&seed=12345&x=0&z=0&radius=8&layers=trees,vegetation&feature_stride=1",
+    );
+    let a107_features = render_features_query(
+        "version=a1.0.7&seed=12345&x=0&z=0&radius=8&layers=trees,vegetation&feature_stride=1",
+    );
+    assert_eq!(a107_features, a10603_features);
 }
