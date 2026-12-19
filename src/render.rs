@@ -4,6 +4,8 @@ use crate::constants::*;
 
 fn color_for_block(block_id: u8) -> (u8, u8, u8) {
     match block_id {
+        250 => (192, 58, 58),
+        251 => (224, 82, 42),
         BLOCK_GRASS => (91, 163, 72),
         BLOCK_DIRT => (134, 96, 67),
         BLOCK_STONE => (122, 122, 122),

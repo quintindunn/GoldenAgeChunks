@@ -10,6 +10,7 @@ mod constants;
 mod features;
 mod generator;
 mod noise;
+mod overview;
 mod population;
 mod render;
 mod seed;

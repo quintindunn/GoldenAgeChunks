@@ -12,6 +12,8 @@ The current milestone ports the terrain and noise path from the `a1.0.4` branch 
 - numeric and text seed parsing compatible with Java's old string hash behavior;
 - a local web viewer with persistent seed input, version selection, world-coordinate navigation with automatic chunk translation, buffered viewport loading, panning, zooming, hover inspection, a chunk grid, and height shading;
 - a top-down surface map using the original terrain, cave, and population algorithms;
+- a distant overview renderer that uses a deliberately approximate packed
+  terrain tile at high LOD, avoiding 3D density, caves, and population work;
 - a populated-chunk API covering a1.0.4 ores, dungeons, trees, flowers, mushrooms,
   liquid springs, and snow placement;
 - a feature query API for world-space ore, tree, vegetation, dungeon, and liquid
@@ -22,7 +24,9 @@ The current milestone ports the terrain and noise path from the `a1.0.4` branch 
   later requested stage still depends on the original RNG sequence;
 - an explicit a1.0.4 `snowCovered` setting for the frozen water layer. It defaults to off because the original game stores that world-level flag in `level.dat` rather than deriving it from the seed.
 
-Biomes, slime chunks, monoliths, Far Lands, additional versions, and other overlays are intentionally separate future milestones.
+Biomes, slime chunks, additional versions, and other overlays are intentionally
+separate future milestones. Monolith and Far Lands colors are available in the
+approximate distant overview; exact block-level support remains future work.
 
 ## Run locally
 
@@ -59,7 +63,10 @@ planners can be added without mixing algorithms together:
 
 The web viewer transfers surface cells as a compact block/height buffer rather
 than one JSON object per block, and renders the loaded surface through a single
-bitmap so panning does not redraw every block individually.
+bitmap so panning does not redraw every block individually. At `LOD >= 8`, the
+web endpoint uses the approximate overview path. Exact terrain remains
+available through `generate_terrain_view`, and structure overlays such as
+dungeons are queried over the full requested range rather than decimated.
 
 ## Differential validation
 

@@ -35,13 +35,23 @@ pub fn render_map_query(query: &str) -> String {
         .clamp(1, 16);
 
     if sample_step > 1 {
-        let view = generator.generate_terrain_view(
-            min_chunk_x,
-            min_chunk_z,
-            diameter,
-            diameter,
-            sample_step,
-        );
+        let view = if sample_step >= 8 {
+            generator.generate_terrain_overview(
+                min_chunk_x,
+                min_chunk_z,
+                diameter,
+                diameter,
+                sample_step,
+            )
+        } else {
+            generator.generate_terrain_view(
+                min_chunk_x,
+                min_chunk_z,
+                diameter,
+                diameter,
+                sample_step,
+            )
+        };
         let feature_stride = parameters
             .get("feature_stride")
             .and_then(|value| value.parse::<u32>().ok())
