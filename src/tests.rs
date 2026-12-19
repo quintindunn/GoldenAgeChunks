@@ -223,6 +223,19 @@ fn sampled_feature_queries_keep_structures_exact() {
 }
 
 #[test]
+fn dungeon_queries_match_full_population_surface_state() {
+    for seed in [0, 1, 12345, -987654321] {
+        let mut full = A104TerrainGenerator::new(seed);
+        let expected = full
+            .generate_populated_region_with_features(-2, -2, 4, 4, &[FeatureLayer::Dungeons])
+            .1;
+        let mut optimized = A104TerrainGenerator::new(seed);
+        let actual = optimized.query_features(-2, -2, 4, 4, &[FeatureLayer::Dungeons]);
+        assert_eq!(actual, expected, "seed {seed}");
+    }
+}
+
+#[test]
 fn staged_population_matches_full_generation_for_requested_layers() {
     let cases = [
         (PopulationStage::Dungeons, FeatureLayer::Dungeons),

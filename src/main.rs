@@ -13,10 +13,13 @@ fn main() -> std::io::Result<()> {
 
     for stream in listener.incoming() {
         match stream {
-            Ok(mut stream) => {
-                if let Err(error) = handle_connection(&mut stream) {
-                    eprintln!("request failed: {error}");
-                }
+            Ok(stream) => {
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    if let Err(error) = handle_connection(&mut stream) {
+                        eprintln!("request failed: {error}");
+                    }
+                });
             }
             Err(error) => eprintln!("connection failed: {error}"),
         }

@@ -1,4 +1,4 @@
-use seedmap::web_api::render_map_query;
+use seedmap::web_api::{render_features_query, render_map_query};
 
 fn json_number(body: &str, key: &str) -> u32 {
     let marker = format!("\"{key}\":");
@@ -55,4 +55,13 @@ fn exact_map_path_keeps_overlay_points_and_full_resolution() {
     assert_eq!(json_number(&body, "width"), 32);
     assert!(!body.contains("\"sample_step\""));
     assert!(body.contains("\"features\":["));
+}
+
+#[test]
+fn sampled_feature_endpoint_returns_exact_dungeons() {
+    let body = render_features_query(
+        "seed=12345&x=0&z=0&radius=32&layers=dungeons&feature_stride=16",
+    );
+    assert!(body.contains("\"features\":[{\"layer\":\"dungeons\""));
+    assert!(!body.contains("cells_packed"));
 }

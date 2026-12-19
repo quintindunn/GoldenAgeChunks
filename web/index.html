@@ -107,7 +107,9 @@
     let loadTimer = null;
     let requestSerial = 0;
     let activeController = null;
+    let activeFeatureController = null;
     let loadingRegion = false;
+    let loadingFeatures = false;
 
     const blockNames = {
       0: 'Air', 1: 'Stone', 2: 'Grass', 3: 'Dirt', 7: 'Bedrock',
@@ -317,6 +319,16 @@
 
     function regionHasViewportBuffer() {
       if (!region) return false;
+      if (requiredRadius() >= 32) {
+        const centerChunkX = worldToChunk(Math.round(viewCenterX));
+        const centerChunkZ = worldToChunk(Math.round(viewCenterZ));
+        const minChunkX = region.min_x;
+        const minChunkZ = region.min_z;
+        const maxChunkX = minChunkX + Math.floor(region.width / 16) - 1;
+        const maxChunkZ = minChunkZ + Math.floor(region.depth / 16) - 1;
+        return centerChunkX >= minChunkX + 4 && centerChunkX <= maxChunkX - 4
+          && centerChunkZ >= minChunkZ + 4 && centerChunkZ <= maxChunkZ - 4;
+      }
       const bounds = visibleBounds();
       const minX = region.min_x * 16;
       const minZ = region.min_z * 16;
@@ -343,7 +355,10 @@
     async function loadRegion(message = 'Generating visible chunks…') {
       const serial = ++requestSerial;
       if (activeController) activeController.abort();
+      if (activeFeatureController) activeFeatureController.abort();
       activeController = new AbortController();
+      activeFeatureController = null;
+      loadingFeatures = false;
       loadingRegion = true;
       const centerX = Math.round(viewCenterX);
       const centerZ = Math.round(viewCenterZ);
@@ -353,7 +368,8 @@
       const selected = selectedFeatureLayers();
       const lod = radius >= 24 ? 16 : radius >= 16 ? 4 : 1;
       const featureStride = radius >= 24 ? 16 : radius >= 16 ? 8 : 1;
-      const query = new URLSearchParams({ seed: seedInput.value, x: chunkX, z: chunkZ, radius, snow: snowInput.checked ? '1' : '0', layers: selected.join(','), lod, feature_stride: featureStride });
+      const combinedFeatures = lod === 1;
+      const query = new URLSearchParams({ seed: seedInput.value, x: chunkX, z: chunkZ, radius, snow: snowInput.checked ? '1' : '0', layers: combinedFeatures ? selected.join(',') : '', lod, feature_stride: featureStride });
       status.textContent = message;
       try {
         const response = await fetch(`/map?${query}`, { signal: activeController.signal });
@@ -365,11 +381,41 @@
         const sampleText = region.sample_step > 1 ? ` · ${region.sample_step}× LOD` : '';
         status.textContent = `Seed ${seedInput.value || '0'} · ${region.width}×${region.depth} blocks · ${region.features.length} feature points${sampleText} · center ${centerX}, ${centerZ} · chunk ${chunkX}, ${chunkZ}`;
         draw();
+        loadingRegion = false;
+        if (!combinedFeatures && selected.length > 0) {
+          const featureQuery = new URLSearchParams(query);
+          featureQuery.set('layers', selected.join(','));
+          loadFeatures(serial, featureQuery, centerX, centerZ, chunkX, chunkZ, sampleText);
+        }
       } catch (error) {
         if (error.name !== 'AbortError' && serial === requestSerial) status.textContent = `Generation failed: ${error.message}`;
       } finally {
         if (serial === requestSerial) {
           loadingRegion = false;
+          if (!loadingFeatures) scheduleRegionCheck();
+        }
+      }
+    }
+
+    async function loadFeatures(serial, terrainQuery, centerX, centerZ, chunkX, chunkZ, sampleText) {
+      if (serial !== requestSerial) return;
+      activeFeatureController = new AbortController();
+      loadingFeatures = true;
+      try {
+        const response = await fetch('/features?' + terrainQuery, { signal: activeFeatureController.signal });
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const featureRegion = await response.json();
+        if (serial !== requestSerial) return;
+        region.features = featureRegion.features || [];
+        status.textContent = 'Seed ' + (seedInput.value || '0') + ' · ' + region.width + '×' + region.depth + ' blocks · ' + region.features.length + ' feature points' + sampleText + ' · center ' + centerX + ', ' + centerZ + ' · chunk ' + chunkX + ', ' + chunkZ;
+        draw();
+      } catch (error) {
+        if (error.name !== 'AbortError' && serial === requestSerial) {
+          status.textContent = 'Terrain ready · feature generation failed: ' + error.message;
+        }
+      } finally {
+        if (serial === requestSerial) {
+          loadingFeatures = false;
           scheduleRegionCheck();
         }
       }
@@ -419,7 +465,7 @@
     canvas.addEventListener('wheel', event => {
       event.preventDefault();
       const oldZoom = zoom;
-      zoom = Math.max(.5, Math.min(24, zoom * (event.deltaY < 0 ? 1.15 : .87)));
+      zoom = Math.max(1, Math.min(24, zoom * (event.deltaY < 0 ? 1.15 : .87)));
       const factor = zoom / oldZoom - 1;
       viewCenterX += (event.offsetX - canvas.clientWidth / 2) * factor / zoom;
       viewCenterZ += (event.offsetY - canvas.clientHeight / 2) * factor / zoom;

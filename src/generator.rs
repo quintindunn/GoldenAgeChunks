@@ -128,7 +128,7 @@ impl A104TerrainGenerator {
         let coordinates = ((min_chunk_x - 1)..=max_chunk_x)
             .flat_map(|x| ((min_chunk_z - 1)..=max_chunk_z).map(move |z| (x, z)))
             .collect::<Vec<_>>();
-        for (x, z, blocks) in self.generate_chunks_parallel(coordinates) {
+        for (x, z, blocks) in self.generate_chunks_parallel(coordinates, true) {
             world.insert_chunk(x, z, blocks);
         }
 
@@ -145,6 +145,7 @@ impl A104TerrainGenerator {
     fn generate_chunks_parallel(
         &mut self,
         coordinates: Vec<(i32, i32)>,
+        replace_surface: bool,
     ) -> Vec<(i32, i32, Vec<u8>)> {
         let min_chunk_x = coordinates.iter().map(|(x, _)| *x).min().unwrap();
         let max_chunk_x = coordinates.iter().map(|(x, _)| *x).max().unwrap();
@@ -172,8 +173,10 @@ impl A104TerrainGenerator {
                 for (x, z, mut blocks) in
                     self.generate_terrain_chunks_batched(tile_x, tile_z, width, depth)
                 {
-                    self.rand.set_seed(chunk_seed(x, z));
-                    self.replace_surface_blocks(x, z, &mut blocks);
+                    if replace_surface {
+                        self.rand.set_seed(chunk_seed(x, z));
+                        self.replace_surface_blocks(x, z, &mut blocks);
+                    }
                     self.carve_caves(x, z, &mut blocks);
                     result.push((x, z, blocks));
                 }
@@ -197,8 +200,10 @@ impl A104TerrainGenerator {
                         for (x, z, mut blocks) in
                             generator.generate_terrain_chunks_batched(tile_x, tile_z, width, depth)
                         {
-                            generator.rand.set_seed(chunk_seed(x, z));
-                            generator.replace_surface_blocks(x, z, &mut blocks);
+                            if replace_surface {
+                                generator.rand.set_seed(chunk_seed(x, z));
+                                generator.replace_surface_blocks(x, z, &mut blocks);
+                            }
                             generator.carve_caves(x, z, &mut blocks);
                             sender.send((x, z, blocks)).expect("chunk receiver exists");
                         }
@@ -645,7 +650,7 @@ impl A104TerrainGenerator {
         let coordinates = ((min_chunk_x - 1)..=max_chunk_x)
             .flat_map(|x| ((min_chunk_z - 1)..=max_chunk_z).map(move |z| (x, z)))
             .collect::<Vec<_>>();
-        for (x, z, blocks) in self.generate_chunks_parallel(coordinates) {
+        for (x, z, blocks) in self.generate_chunks_parallel(coordinates, false) {
             world.insert_chunk(x, z, blocks);
         }
 

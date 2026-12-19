@@ -82,17 +82,32 @@ pub fn render_features_query(query: &str) -> String {
         .unwrap_or(4)
         .clamp(1, 32);
     let layers = requested_feature_layers(&parameters, true);
+    let feature_stride = parameters
+        .get("feature_stride")
+        .and_then(|value| value.parse::<u32>().ok())
+        .unwrap_or(1)
+        .clamp(1, 64);
     let diameter = radius * 2;
     let mut generator = A104TerrainGenerator::with_snow_covered(seed, snow_parameter(&parameters));
-    generator
-        .query_features(
+    let features = if feature_stride > 1 {
+        generator.query_features_sampled(
+            center_x - radius as i32,
+            center_z - radius as i32,
+            diameter,
+            diameter,
+            &layers,
+            feature_stride,
+        )
+    } else {
+        generator.query_features(
             center_x - radius as i32,
             center_z - radius as i32,
             diameter,
             diameter,
             &layers,
         )
-        .to_json()
+    };
+    features.to_json()
 }
 
 fn snow_parameter(parameters: &HashMap<String, String>) -> bool {
