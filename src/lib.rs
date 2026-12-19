@@ -15,6 +15,7 @@ mod render;
 mod seed;
 mod terrain;
 mod types;
+pub mod web_api;
 
 pub use generator::A104TerrainGenerator;
 pub use render::block_color;

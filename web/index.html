@@ -167,22 +167,32 @@
 
     function decodeSurface(region) {
       const bytes = Uint8Array.from(atob(region.cells_packed), character => character.charCodeAt(0));
-      const width = region.width;
-      const depth = region.depth;
-      const chunksWide = width / 16;
-      const chunksDeep = depth / 16;
+      const sampleStep = region.sample_step || 1;
+      const width = region.sample_width || region.width;
+      const depth = region.sample_depth || region.depth;
       cellBlocks = new Uint8Array(width * depth);
       cellHeights = new Uint8Array(width * depth);
       let packedIndex = 0;
-      for (let chunkZ = 0; chunkZ < chunksDeep; chunkZ += 1) {
-        for (let chunkX = 0; chunkX < chunksWide; chunkX += 1) {
-          for (let localZ = 0; localZ < 16; localZ += 1) {
-            for (let localX = 0; localX < 16; localX += 1) {
-              const index = (chunkZ * 16 + localZ) * width + chunkX * 16 + localX;
-              const byteIndex = packedIndex * 2;
-              cellBlocks[index] = bytes[byteIndex];
-              cellHeights[index] = bytes[byteIndex + 1];
-              packedIndex += 1;
+      if (sampleStep > 1) {
+        for (let index = 0; index < width * depth; index += 1) {
+          const byteIndex = packedIndex * 2;
+          cellBlocks[index] = bytes[byteIndex];
+          cellHeights[index] = bytes[byteIndex + 1];
+          packedIndex += 1;
+        }
+      } else {
+        const chunksWide = width / 16;
+        const chunksDeep = depth / 16;
+        for (let chunkZ = 0; chunkZ < chunksDeep; chunkZ += 1) {
+          for (let chunkX = 0; chunkX < chunksWide; chunkX += 1) {
+            for (let localZ = 0; localZ < 16; localZ += 1) {
+              for (let localX = 0; localX < 16; localX += 1) {
+                const index = (chunkZ * 16 + localZ) * width + chunkX * 16 + localX;
+                const byteIndex = packedIndex * 2;
+                cellBlocks[index] = bytes[byteIndex];
+                cellHeights[index] = bytes[byteIndex + 1];
+                packedIndex += 1;
+              }
             }
           }
         }
@@ -193,10 +203,10 @@
     function rebuildTerrainBitmap() {
       if (!region) return;
       terrainCanvas = document.createElement('canvas');
-      terrainCanvas.width = region.width;
-      terrainCanvas.height = region.depth;
+      terrainCanvas.width = region.sample_width || region.width;
+      terrainCanvas.height = region.sample_depth || region.depth;
       const bitmapContext = terrainCanvas.getContext('2d');
-      const image = bitmapContext.createImageData(region.width, region.depth);
+      const image = bitmapContext.createImageData(terrainCanvas.width, terrainCanvas.height);
       for (let index = 0; index < cellBlocks.length; index += 1) {
         const base = blockColors[cellBlocks[index]] || [20, 20, 20];
         const shade = shadeInput.checked ? 0.72 + (cellHeights[index] / 127) * 0.42 : 1;
@@ -211,10 +221,13 @@
 
     function surfaceIndex(worldX, worldZ) {
       if (!region) return -1;
-      const localX = worldX - region.min_x * 16;
-      const localZ = worldZ - region.min_z * 16;
-      if (localX < 0 || localX >= region.width || localZ < 0 || localZ >= region.depth) return -1;
-      return localZ * region.width + localX;
+      const sampleStep = region.sample_step || 1;
+      const localX = Math.floor((worldX - region.min_x * 16) / sampleStep);
+      const localZ = Math.floor((worldZ - region.min_z * 16) / sampleStep);
+      const width = region.sample_width || region.width;
+      const depth = region.sample_depth || region.depth;
+      if (localX < 0 || localX >= width || localZ < 0 || localZ >= depth) return -1;
+      return localZ * width + localX;
     }
 
     function draw() {
@@ -338,7 +351,9 @@
       const chunkZ = worldToChunk(centerZ);
       const radius = requiredRadius();
       const selected = selectedFeatureLayers();
-      const query = new URLSearchParams({ seed: seedInput.value, x: chunkX, z: chunkZ, radius, snow: snowInput.checked ? '1' : '0', layers: selected.join(',') });
+      const lod = radius >= 24 ? 8 : radius >= 16 ? 4 : 1;
+      const featureStride = radius >= 24 ? 16 : radius >= 16 ? 8 : 1;
+      const query = new URLSearchParams({ seed: seedInput.value, x: chunkX, z: chunkZ, radius, snow: snowInput.checked ? '1' : '0', layers: selected.join(','), lod, feature_stride: featureStride });
       status.textContent = message;
       try {
         const response = await fetch(`/map?${query}`, { signal: activeController.signal });
@@ -347,7 +362,8 @@
         if (serial !== requestSerial) return;
         region = nextRegion;
         decodeSurface(region);
-        status.textContent = `Seed ${seedInput.value || '0'} · ${region.width}×${region.depth} blocks · ${region.features.length} feature points · center ${centerX}, ${centerZ} · chunk ${chunkX}, ${chunkZ}`;
+        const sampleText = region.sample_step > 1 ? ` · ${region.sample_step}× LOD` : '';
+        status.textContent = `Seed ${seedInput.value || '0'} · ${region.width}×${region.depth} blocks · ${region.features.length} feature points${sampleText} · center ${centerX}, ${centerZ} · chunk ${chunkX}, ${chunkZ}`;
         draw();
       } catch (error) {
         if (error.name !== 'AbortError' && serial === requestSerial) status.textContent = `Generation failed: ${error.message}`;

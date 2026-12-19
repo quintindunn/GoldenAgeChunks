@@ -136,7 +136,7 @@ impl A104TerrainGenerator {
         // observable when population edits overlap at chunk borders.
         for x in (min_chunk_x - 1)..max_chunk_x {
             for z in (min_chunk_z - 1)..max_chunk_z {
-                self.populate_one(x, z, &mut world, stage);
+                self.populate_one(x, z, &mut world, stage, None, None);
             }
         }
         world
@@ -227,12 +227,20 @@ impl A104TerrainGenerator {
         }
     }
 
+    pub(crate) fn clone_for_surface_worker(&self) -> Self {
+        let mut worker = self.clone_for_worker();
+        worker.noise_buffers = self.noise_buffers.clone();
+        worker
+    }
+
     fn populate_one(
         &mut self,
         chunk_x: i32,
         chunk_z: i32,
         world: &mut PopulationWorld,
         stage: PopulationStage,
+        mut dungeon_points: Option<&mut Vec<FeaturePoint>>,
+        dungeon_bounds: Option<(i32, i32, i32, i32)>,
     ) {
         self.rand.set_seed(self.world_seed);
         let odd_x = self.rand.next_long() / 2 * 2 + 1;
@@ -250,7 +258,21 @@ impl A104TerrainGenerator {
             let x = origin_x + self.rand.next_int(16) + 8;
             let y = self.rand.next_int(128);
             let z = origin_z + self.rand.next_int(16) + 8;
-            let _ = generate_dungeon(world, &mut self.rand, x, y, z);
+            if generate_dungeon(world, &mut self.rand, x, y, z)
+                && dungeon_bounds.is_some_and(|(min_x, min_z, max_x, max_z)| {
+                    (min_x..max_x).contains(&x) && (min_z..max_z).contains(&z)
+                })
+            {
+                if let Some(points) = dungeon_points.as_deref_mut() {
+                    points.push(FeaturePoint {
+                        layer: FeatureLayer::Dungeons,
+                        world_x: x,
+                        world_y: y as u8,
+                        world_z: z,
+                        block_id: BLOCK_MOB_SPAWNER,
+                    });
+                }
+            }
         }
         if stage == PopulationStage::Dungeons {
             return;
@@ -561,6 +583,17 @@ impl A104TerrainGenerator {
         let mut points = Vec::new();
 
         if !layers.is_empty() {
+            if layers.len() == 1 && layers[0].is_structure() {
+                points =
+                    self.query_dungeon_points(min_chunk_x, min_chunk_z, width_chunks, depth_chunks);
+                return FeatureRegion {
+                    min_chunk_x,
+                    min_chunk_z,
+                    width_chunks,
+                    depth_chunks,
+                    points,
+                };
+            }
             let stage = PopulationStage::from_layers(layers).unwrap_or(PopulationStage::Liquids);
             let world = self.generate_populated_world(
                 min_chunk_x,
@@ -592,6 +625,53 @@ impl A104TerrainGenerator {
             depth_chunks,
             points,
         }
+    }
+
+    fn query_dungeon_points(
+        &mut self,
+        min_chunk_x: i32,
+        min_chunk_z: i32,
+        width_chunks: u32,
+        depth_chunks: u32,
+    ) -> Vec<FeaturePoint> {
+        let mut world = PopulationWorld::new(
+            min_chunk_x - 1,
+            min_chunk_z - 1,
+            width_chunks + 2,
+            depth_chunks + 2,
+        );
+        let max_chunk_x = min_chunk_x + width_chunks as i32;
+        let max_chunk_z = min_chunk_z + depth_chunks as i32;
+        let coordinates = ((min_chunk_x - 1)..=max_chunk_x)
+            .flat_map(|x| ((min_chunk_z - 1)..=max_chunk_z).map(move |z| (x, z)))
+            .collect::<Vec<_>>();
+        for (x, z, blocks) in self.generate_chunks_parallel(coordinates) {
+            world.insert_chunk(x, z, blocks);
+        }
+
+        let mut points = Vec::new();
+        for x in (min_chunk_x - 1)..max_chunk_x {
+            for z in (min_chunk_z - 1)..max_chunk_z {
+                self.populate_one(
+                    x,
+                    z,
+                    &mut world,
+                    if self.snow_covered {
+                        PopulationStage::Liquids
+                    } else {
+                        PopulationStage::Dungeons
+                    },
+                    Some(&mut points),
+                    Some((
+                        min_chunk_x * CHUNK_SIZE as i32,
+                        min_chunk_z * CHUNK_SIZE as i32,
+                        max_chunk_x * CHUNK_SIZE as i32,
+                        max_chunk_z * CHUNK_SIZE as i32,
+                    )),
+                );
+            }
+        }
+        points
     }
 
     pub fn generate_region(
@@ -638,5 +718,107 @@ impl A104TerrainGenerator {
         let width_chunks = width_chunks.clamp(1, 64);
         let depth_chunks = depth_chunks.clamp(1, 64);
         self.generate_terrain_surface_region(min_chunk_x, min_chunk_z, width_chunks, depth_chunks)
+    }
+
+    /// Generate a sampled top-down terrain view. The exact terrain API remains
+    /// available above; this is intended for zoomed-out map rendering where a
+    /// single cell can represent several world blocks.
+    pub fn generate_terrain_view(
+        &mut self,
+        min_chunk_x: i32,
+        min_chunk_z: i32,
+        width_chunks: u32,
+        depth_chunks: u32,
+        sample_step: u32,
+    ) -> SurfaceView {
+        self.generate_terrain_surface_view(
+            min_chunk_x,
+            min_chunk_z,
+            width_chunks,
+            depth_chunks,
+            sample_step,
+        )
+    }
+
+    /// Generate a sparse, exact overlay sample for a zoomed-out view. Each
+    /// selected chunk is generated with the normal population pipeline, but
+    /// only one chunk per stride is materialized. Exact range queries remain
+    /// available through `query_features`.
+    pub fn query_features_sampled(
+        &mut self,
+        min_chunk_x: i32,
+        min_chunk_z: i32,
+        width_chunks: u32,
+        depth_chunks: u32,
+        layers: &[FeatureLayer],
+        chunk_stride: u32,
+    ) -> FeatureRegion {
+        let width_chunks = width_chunks.clamp(1, 64);
+        let depth_chunks = depth_chunks.clamp(1, 64);
+        let chunk_stride = chunk_stride.clamp(1, 64) as i32;
+        let mut points = Vec::new();
+        if !layers.is_empty() {
+            let exact_layers = layers
+                .iter()
+                .copied()
+                .filter(|layer| layer.is_structure())
+                .collect::<Vec<_>>();
+            if !exact_layers.is_empty() {
+                points.extend(
+                    self.query_features(
+                        min_chunk_x,
+                        min_chunk_z,
+                        width_chunks,
+                        depth_chunks,
+                        &exact_layers,
+                    )
+                    .points,
+                );
+            }
+            let sampled_layers = layers
+                .iter()
+                .copied()
+                .filter(|layer| !layer.is_structure())
+                .collect::<Vec<_>>();
+            if sampled_layers.is_empty() {
+                return FeatureRegion {
+                    min_chunk_x,
+                    min_chunk_z,
+                    width_chunks,
+                    depth_chunks,
+                    points,
+                };
+            }
+            let stage =
+                PopulationStage::from_layers(&sampled_layers).unwrap_or(PopulationStage::Liquids);
+            for local_z in (0..depth_chunks as i32).step_by(chunk_stride as usize) {
+                for local_x in (0..width_chunks as i32).step_by(chunk_stride as usize) {
+                    let chunk_x = min_chunk_x + local_x;
+                    let chunk_z = min_chunk_z + local_z;
+                    let mut world = self.generate_populated_world(
+                        chunk_x,
+                        chunk_z,
+                        1,
+                        1,
+                        if self.snow_covered {
+                            PopulationStage::Liquids
+                        } else {
+                            stage
+                        },
+                    );
+                    let blocks = world
+                        .take_chunk(chunk_x, chunk_z)
+                        .expect("sampled terrain chunk exists");
+                    collect_feature_points(chunk_x, chunk_z, &blocks, &sampled_layers, &mut points);
+                }
+            }
+        }
+        FeatureRegion {
+            min_chunk_x,
+            min_chunk_z,
+            width_chunks,
+            depth_chunks,
+            points,
+        }
     }
 }

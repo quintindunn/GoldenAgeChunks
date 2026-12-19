@@ -167,6 +167,62 @@ fn surface_only_snow_matches_full_block_surfaces() {
 }
 
 #[test]
+fn sampled_surface_step_one_matches_exact_surface_cells() {
+    let mut sampled_generator = A104TerrainGenerator::new(97531);
+    let sampled = sampled_generator.generate_terrain_view(-2, 3, 2, 2, 1);
+    let mut exact_generator = A104TerrainGenerator::new(97531);
+    let exact = exact_generator.generate_terrain_region(-2, 3, 2, 2);
+
+    let mut exact_by_position = std::collections::HashMap::new();
+    for cell in exact.cells {
+        exact_by_position.insert((cell.world_x, cell.world_z), cell);
+    }
+    assert_eq!(sampled.sample_width(), 32);
+    assert_eq!(sampled.sample_depth(), 32);
+    assert!(sampled.cells.iter().all(|cell| {
+        exact_by_position
+            .get(&(cell.world_x, cell.world_z))
+            .is_some_and(|expected| expected == cell)
+    }));
+}
+
+#[test]
+fn coarse_surface_lods_match_exact_cells_at_sample_positions() {
+    let mut exact_generator = A104TerrainGenerator::new(97531);
+    let exact = exact_generator.generate_terrain_region(-2, 3, 2, 2);
+    let exact_by_position = exact
+        .cells
+        .into_iter()
+        .map(|cell| ((cell.world_x, cell.world_z), cell))
+        .collect::<std::collections::HashMap<_, _>>();
+
+    for step in [4, 8] {
+        let mut sampled_generator = A104TerrainGenerator::new(97531);
+        let sampled = sampled_generator.generate_terrain_view(-2, 3, 2, 2, step);
+        for cell in sampled.cells {
+            let expected = exact_by_position
+                .get(&(cell.world_x, cell.world_z))
+                .expect("sample position exists in exact region");
+            assert_eq!(
+                cell, *expected,
+                "sample step {step} at ({}, {})",
+                cell.world_x, cell.world_z
+            );
+        }
+    }
+}
+
+#[test]
+fn sampled_feature_queries_keep_structures_exact() {
+    let mut sampled_generator = A104TerrainGenerator::new(12345);
+    let sampled =
+        sampled_generator.query_features_sampled(-2, -2, 4, 4, &[FeatureLayer::Dungeons], 4);
+    let mut exact_generator = A104TerrainGenerator::new(12345);
+    let exact = exact_generator.query_features(-2, -2, 4, 4, &[FeatureLayer::Dungeons]);
+    assert_eq!(sampled.points, exact.points);
+}
+
+#[test]
 fn staged_population_matches_full_generation_for_requested_layers() {
     let cases = [
         (PopulationStage::Dungeons, FeatureLayer::Dungeons),

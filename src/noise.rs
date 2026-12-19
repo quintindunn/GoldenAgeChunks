@@ -42,6 +42,26 @@ impl NoiseGeneratorOctaves {
         z_scale: f64,
         result: &mut Vec<f64>,
     ) {
+        self.generate_noise_octaves_into_spaced(
+            x, y, z, x_size, y_size, z_size, x_scale, y_scale, z_scale, 1, 1, result,
+        );
+    }
+
+    pub(crate) fn generate_noise_octaves_into_spaced(
+        &mut self,
+        x: f64,
+        y: f64,
+        z: f64,
+        x_size: usize,
+        y_size: usize,
+        z_size: usize,
+        x_scale: f64,
+        y_scale: f64,
+        z_scale: f64,
+        x_step: usize,
+        z_step: usize,
+        result: &mut Vec<f64>,
+    ) {
         result.resize(x_size * y_size * z_size, 0.0);
         result.fill(0.0);
         let mut amplitude = 1.0;
@@ -58,6 +78,8 @@ impl NoiseGeneratorOctaves {
                 y_scale * amplitude,
                 z_scale * amplitude,
                 amplitude,
+                x_step,
+                z_step,
             );
             amplitude /= 2.0;
         }
@@ -117,6 +139,8 @@ impl NoiseGeneratorPerlin {
         y_scale: f64,
         z_scale: f64,
         amplitude: f64,
+        x_step: usize,
+        z_step: usize,
     ) {
         let inverse_amplitude = 1.0 / amplitude;
         let mut index = 0;
@@ -127,14 +151,14 @@ impl NoiseGeneratorPerlin {
         let mut x3 = 0.0;
 
         for x_index in 0..x_size {
-            let x_coord = (x + x_index as f64) * x_scale + self.x_coord;
+            let x_coord = (x + x_index as f64 * x_step as f64) * x_scale + self.x_coord;
             let x_floor = x_coord.floor() as i32;
             let x_hash = x_floor & 255;
             let x_fraction = x_coord - x_floor as f64;
             let x_fade = fade(x_fraction);
 
             for z_index in 0..z_size {
-                let z_coord = (z + z_index as f64) * z_scale + self.z_coord;
+                let z_coord = (z + z_index as f64 * z_step as f64) * z_scale + self.z_coord;
                 let z_floor = z_coord.floor() as i32;
                 let z_hash = z_floor & 255;
                 let z_fraction = z_coord - z_floor as f64;

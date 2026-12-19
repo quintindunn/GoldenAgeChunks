@@ -3,7 +3,7 @@
 use crate::constants::*;
 use crate::features::block_index;
 use crate::generator::A104TerrainGenerator;
-use crate::types::{SurfaceCell, SurfaceRegion};
+use crate::types::{SurfaceCell, SurfaceRegion, SurfaceView};
 
 impl A104TerrainGenerator {
     pub(crate) fn generate_terrain(&mut self, chunk_x: i32, chunk_z: i32, blocks: &mut [u8]) {
@@ -111,6 +111,168 @@ impl A104TerrainGenerator {
         }
     }
 
+    pub(crate) fn generate_terrain_surface_view(
+        &mut self,
+        min_chunk_x: i32,
+        min_chunk_z: i32,
+        width_chunks: u32,
+        depth_chunks: u32,
+        sample_step: u32,
+    ) -> SurfaceView {
+        let width_chunks = width_chunks.clamp(1, 64);
+        let depth_chunks = depth_chunks.clamp(1, 64);
+        let sample_step = sample_step.clamp(1, 16);
+        let field_spacing = (sample_step / 4).max(1) as usize;
+        let width_blocks = width_chunks as usize * CHUNK_SIZE;
+        let depth_blocks = depth_chunks as usize * CHUNK_SIZE;
+        let field_x_size = width_blocks / (4 * field_spacing) + 1;
+        let field_z_size = depth_blocks / (4 * field_spacing) + 1;
+        self.initialize_noise_field_spaced(
+            min_chunk_x * 4,
+            0,
+            min_chunk_z * 4,
+            field_x_size,
+            17,
+            field_z_size,
+            field_spacing,
+            field_spacing,
+        );
+
+        let sample_width = width_blocks.div_ceil(sample_step as usize);
+        let sample_depth = depth_blocks.div_ceil(sample_step as usize);
+        let mut cells = vec![
+            SurfaceCell {
+                world_x: 0,
+                world_z: 0,
+                height: 0,
+                block_id: BLOCK_AIR,
+            };
+            sample_width * sample_depth
+        ];
+
+        // Surface replacement consumes a random stream for every column. We
+        // still advance that stream for skipped columns, but only calculate
+        // and retain the sampled columns. The read-only terrain field is
+        // cloned into workers so this remains exact at sample_step=1 while
+        // using all available cores for the web-view path.
+        let coordinates = (min_chunk_x..(min_chunk_x + width_chunks as i32))
+            .flat_map(|chunk_x| {
+                (min_chunk_z..(min_chunk_z + depth_chunks as i32))
+                    .map(move |chunk_z| (chunk_x, chunk_z))
+            })
+            .collect::<Vec<_>>();
+        let worker_count = std::thread::available_parallelism()
+            .map(|count| count.get())
+            .unwrap_or(1)
+            .min(coordinates.len());
+        if worker_count == 1 {
+            let mut worker = self.clone_for_surface_worker();
+            for (chunk_x, chunk_z) in coordinates {
+                for (index, cell) in worker.generate_surface_view_chunk(
+                    min_chunk_x,
+                    min_chunk_z,
+                    chunk_x,
+                    chunk_z,
+                    sample_step,
+                    sample_width,
+                    field_x_size,
+                    field_z_size,
+                    field_spacing,
+                ) {
+                    cells[index] = cell;
+                }
+            }
+        } else {
+            let mut worker_coordinates = (0..worker_count)
+                .map(|_| Vec::new())
+                .collect::<Vec<Vec<(i32, i32)>>>();
+            for (index, coordinate) in coordinates.into_iter().enumerate() {
+                worker_coordinates[index % worker_count].push(coordinate);
+            }
+            let (sender, receiver) = std::sync::mpsc::channel();
+            let worker_template = self.clone_for_surface_worker();
+            std::thread::scope(|scope| {
+                for coordinates in worker_coordinates {
+                    let sender = sender.clone();
+                    let mut worker = worker_template.clone();
+                    scope.spawn(move || {
+                        for (chunk_x, chunk_z) in coordinates {
+                            for result in worker.generate_surface_view_chunk(
+                                min_chunk_x,
+                                min_chunk_z,
+                                chunk_x,
+                                chunk_z,
+                                sample_step,
+                                sample_width,
+                                field_x_size,
+                                field_z_size,
+                                field_spacing,
+                            ) {
+                                sender.send(result).expect("surface receiver exists");
+                            }
+                        }
+                    });
+                }
+                drop(sender);
+                for (index, cell) in receiver {
+                    cells[index] = cell;
+                }
+            });
+        }
+
+        SurfaceView {
+            min_chunk_x,
+            min_chunk_z,
+            width_chunks,
+            depth_chunks,
+            sample_step,
+            cells,
+        }
+    }
+
+    fn generate_surface_view_chunk(
+        &mut self,
+        min_chunk_x: i32,
+        min_chunk_z: i32,
+        chunk_x: i32,
+        chunk_z: i32,
+        sample_step: u32,
+        sample_width: usize,
+        field_x_size: usize,
+        field_z_size: usize,
+        field_spacing: usize,
+    ) -> Vec<(usize, SurfaceCell)> {
+        self.generate_surface_noise_fields(chunk_x, chunk_z);
+        self.rand
+            .set_seed(crate::features::chunk_seed(chunk_x, chunk_z));
+        let mut cells = Vec::with_capacity(CHUNK_SIZE * CHUNK_SIZE);
+        for local_x in 0..CHUNK_SIZE {
+            for local_z in 0..CHUNK_SIZE {
+                let world_x = (chunk_x - min_chunk_x) as usize * CHUNK_SIZE + local_x;
+                let world_z = (chunk_z - min_chunk_z) as usize * CHUNK_SIZE + local_z;
+                if world_x % sample_step as usize == 0 && world_z % sample_step as usize == 0 {
+                    let mask = self.surface_mask_at_column(
+                        field_x_size,
+                        field_z_size,
+                        field_spacing,
+                        world_x,
+                        world_z,
+                    );
+                    let cell =
+                        self.surface_cell_from_column(chunk_x, chunk_z, local_x, local_z, mask);
+                    cells.push((
+                        (world_z / sample_step as usize) * sample_width
+                            + world_x / sample_step as usize,
+                        cell,
+                    ));
+                } else {
+                    self.skip_surface_column();
+                }
+            }
+        }
+        cells
+    }
+
     fn generate_surface_masks(
         &self,
         field_x_size: usize,
@@ -170,6 +332,59 @@ impl A104TerrainGenerator {
             }
         }
         masks
+    }
+
+    fn surface_mask_at_column(
+        &self,
+        _field_x_size: usize,
+        field_z_size: usize,
+        field_spacing: usize,
+        local_x: usize,
+        local_z: usize,
+    ) -> u128 {
+        let y_size = 17;
+        let noise = &self.noise_buffers.terrain;
+        let index = |x: usize, z: usize, y: usize| (x * field_z_size + z) * y_size + y;
+        let grid_step = 4 * field_spacing;
+        let x_segment = local_x / grid_step;
+        let z_segment = local_z / grid_step;
+        let x_fraction = (local_x % grid_step) as f64 / grid_step as f64;
+        let z_fraction = (local_z % grid_step) as f64 / grid_step as f64;
+        let mut mask = 0u128;
+
+        for y_segment in 0..16 {
+            let n000 = noise[index(x_segment, z_segment, y_segment)];
+            let n001 = noise[index(x_segment, z_segment + 1, y_segment)];
+            let n100 = noise[index(x_segment + 1, z_segment, y_segment)];
+            let n101 = noise[index(x_segment + 1, z_segment + 1, y_segment)];
+            let lower = (n000 + (n100 - n000) * x_fraction)
+                + ((n001 + (n101 - n001) * x_fraction) - (n000 + (n100 - n000) * x_fraction))
+                    * z_fraction;
+            let n000_top = noise[index(x_segment, z_segment, y_segment + 1)];
+            let n001_top = noise[index(x_segment, z_segment + 1, y_segment + 1)];
+            let n100_top = noise[index(x_segment + 1, z_segment, y_segment + 1)];
+            let n101_top = noise[index(x_segment + 1, z_segment + 1, y_segment + 1)];
+            let upper = (n000_top + (n100_top - n000_top) * x_fraction)
+                + ((n001_top + (n101_top - n001_top) * x_fraction)
+                    - (n000_top + (n100_top - n000_top) * x_fraction))
+                    * z_fraction;
+            for y_step in 0..8 {
+                let value = lower + (upper - lower) * (y_step as f64 / 8.0);
+                if value > 0.0 {
+                    mask |= 1u128 << (y_segment * 8 + y_step);
+                }
+            }
+        }
+        mask
+    }
+
+    fn skip_surface_column(&mut self) {
+        self.rand.next_double();
+        self.rand.next_double();
+        self.rand.next_double();
+        for _ in 0..WORLD_HEIGHT {
+            self.rand.next_int(6);
+        }
     }
 
     fn generate_surface_noise_fields(&mut self, chunk_x: i32, chunk_z: i32) {
@@ -466,7 +681,21 @@ impl A104TerrainGenerator {
         y_size: usize,
         z_size: usize,
     ) {
-        self.noise_gen6.generate_noise_octaves_into(
+        self.initialize_noise_field_spaced(x, y, z, x_size, y_size, z_size, 1, 1);
+    }
+
+    pub(crate) fn initialize_noise_field_spaced(
+        &mut self,
+        x: i32,
+        y: i32,
+        z: i32,
+        x_size: usize,
+        y_size: usize,
+        z_size: usize,
+        x_spacing: usize,
+        z_spacing: usize,
+    ) {
+        self.noise_gen6.generate_noise_octaves_into_spaced(
             x as f64,
             y as f64,
             z as f64,
@@ -476,9 +705,11 @@ impl A104TerrainGenerator {
             1.0,
             0.0,
             1.0,
+            x_spacing,
+            z_spacing,
             &mut self.noise_buffers.noise6,
         );
-        self.noise_gen7.generate_noise_octaves_into(
+        self.noise_gen7.generate_noise_octaves_into_spaced(
             x as f64,
             y as f64,
             z as f64,
@@ -488,9 +719,11 @@ impl A104TerrainGenerator {
             100.0,
             0.0,
             100.0,
+            x_spacing,
+            z_spacing,
             &mut self.noise_buffers.noise7,
         );
-        self.noise_gen3.generate_noise_octaves_into(
+        self.noise_gen3.generate_noise_octaves_into_spaced(
             x as f64,
             y as f64,
             z as f64,
@@ -500,9 +733,11 @@ impl A104TerrainGenerator {
             684.412 / 80.0,
             684.412 / 160.0,
             684.412 / 80.0,
+            x_spacing,
+            z_spacing,
             &mut self.noise_buffers.noise3,
         );
-        self.noise_gen1.generate_noise_octaves_into(
+        self.noise_gen1.generate_noise_octaves_into_spaced(
             x as f64,
             y as f64,
             z as f64,
@@ -512,9 +747,11 @@ impl A104TerrainGenerator {
             684.412,
             684.412,
             684.412,
+            x_spacing,
+            z_spacing,
             &mut self.noise_buffers.noise1,
         );
-        self.noise_gen2.generate_noise_octaves_into(
+        self.noise_gen2.generate_noise_octaves_into_spaced(
             x as f64,
             y as f64,
             z as f64,
@@ -524,6 +761,8 @@ impl A104TerrainGenerator {
             684.412,
             684.412,
             684.412,
+            x_spacing,
+            z_spacing,
             &mut self.noise_buffers.noise2,
         );
 

@@ -1,0 +1,58 @@
+use seedmap::web_api::render_map_query;
+
+fn json_number(body: &str, key: &str) -> u32 {
+    let marker = format!("\"{key}\":");
+    let start = body.find(&marker).expect("JSON key exists") + marker.len();
+    body[start..]
+        .split(|character: char| !character.is_ascii_digit())
+        .next()
+        .expect("JSON number exists")
+        .parse()
+        .expect("JSON number is valid")
+}
+
+#[test]
+fn terrain_only_map_returns_sampled_radius_32_surface() {
+    let body = render_map_query("seed=12345&x=0&z=0&radius=32&layers=&lod=4&feature_stride=4");
+    assert_eq!(json_number(&body, "width"), 1024);
+    assert_eq!(json_number(&body, "depth"), 1024);
+    assert_eq!(json_number(&body, "sample_step"), 4);
+    assert_eq!(json_number(&body, "sample_width"), 256);
+    assert_eq!(json_number(&body, "sample_depth"), 256);
+    assert!(body.ends_with("\"features\":[]}"));
+}
+
+#[test]
+fn each_overlay_is_accepted_by_the_sampled_web_path() {
+    for layer in ["ores", "trees", "vegetation", "dungeons", "liquids"] {
+        let body = render_map_query(&format!(
+            "seed=12345&x=0&z=0&radius=2&layers={layer}&lod=2&feature_stride=1"
+        ));
+        assert!(body.contains("\"sample_step\":2"), "layer {layer}");
+        assert!(body.contains("\"features\":["), "layer {layer}");
+    }
+}
+
+#[test]
+fn dungeon_overlay_is_not_decimated_by_terrain_lod() {
+    let sampled =
+        render_map_query("seed=12345&x=0&z=0&radius=2&layers=dungeons&lod=4&feature_stride=16");
+    let exact = render_map_query("seed=12345&x=0&z=0&radius=2&layers=dungeons&lod=1");
+    let sampled_features = sampled
+        .split("\"features\":[")
+        .nth(1)
+        .expect("sampled feature array");
+    let exact_features = exact
+        .split("\"features\":[")
+        .nth(1)
+        .expect("exact feature array");
+    assert_eq!(sampled_features, exact_features);
+}
+
+#[test]
+fn exact_map_path_keeps_overlay_points_and_full_resolution() {
+    let body = render_map_query("seed=12345&x=0&z=0&radius=1&layers=trees,vegetation&lod=1");
+    assert_eq!(json_number(&body, "width"), 32);
+    assert!(!body.contains("\"sample_step\""));
+    assert!(body.contains("\"features\":["));
+}
