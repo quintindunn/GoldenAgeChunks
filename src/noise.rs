@@ -2,11 +2,12 @@
 
 use std::sync::OnceLock;
 
+#[derive(Clone)]
 pub(crate) struct NoiseGeneratorOctaves {
     generators: Vec<NoiseGeneratorPerlin>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct NoiseBuffers {
     pub(crate) noise1: Vec<f64>,
     pub(crate) noise2: Vec<f64>,
@@ -73,6 +74,7 @@ impl NoiseGeneratorOctaves {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct NoiseGeneratorPerlin {
     permutations: [i32; 512],
     x_coord: f64,
@@ -367,6 +369,7 @@ pub(crate) fn trig_table_index(value: f32, offset: f32) -> f32 {
     table[index as usize]
 }
 
+#[derive(Clone)]
 pub(crate) struct JavaRandom {
     seed: u64,
 }

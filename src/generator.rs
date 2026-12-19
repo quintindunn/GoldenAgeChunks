@@ -15,6 +15,7 @@ use crate::types::*;
 /// implementation's noise-generator ownership.  Each chunk resets the Java
 /// random stream to the chunk-derived seed, making chunk and range queries
 /// deterministic regardless of the order in which they are requested.
+#[derive(Clone)]
 pub struct A104TerrainGenerator {
     pub(crate) world_seed: i64,
     pub(crate) snow_covered: bool,
@@ -124,11 +125,11 @@ impl A104TerrainGenerator {
         // Each target chunk can receive population edits from the chunk to
         // its west/north and from itself. Build one-cell terrain padding so
         // the whole requested rectangle can share one population world.
-        for x in (min_chunk_x - 1)..=max_chunk_x {
-            for z in (min_chunk_z - 1)..=max_chunk_z {
-                let chunk = self.generate_chunk_blocks(x, z);
-                world.insert_chunk(x, z, chunk.blocks);
-            }
+        let coordinates = ((min_chunk_x - 1)..=max_chunk_x)
+            .flat_map(|x| ((min_chunk_z - 1)..=max_chunk_z).map(move |z| (x, z)))
+            .collect::<Vec<_>>();
+        for (x, z, blocks) in self.generate_chunks_parallel(coordinates) {
+            world.insert_chunk(x, z, blocks);
         }
 
         // Keep the same x/z order used by generate_populated_chunk. This is
@@ -139,6 +140,60 @@ impl A104TerrainGenerator {
             }
         }
         world
+    }
+
+    fn generate_chunks_parallel(&self, coordinates: Vec<(i32, i32)>) -> Vec<(i32, i32, Vec<u8>)> {
+        if coordinates.len() < 2 {
+            return coordinates
+                .into_iter()
+                .map(|(x, z)| {
+                    let mut generator = self.clone();
+                    let blocks = generator.generate_chunk_blocks(x, z).blocks;
+                    (x, z, blocks)
+                })
+                .collect();
+        }
+
+        let worker_count = std::thread::available_parallelism()
+            .map(|count| count.get())
+            .unwrap_or(1)
+            .min(coordinates.len());
+        if worker_count == 1 {
+            return coordinates
+                .into_iter()
+                .map(|(x, z)| {
+                    let blocks = self.generate_chunk_blocks_owned(x, z);
+                    (x, z, blocks)
+                })
+                .collect();
+        }
+
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            for worker_index in 0..worker_count {
+                let sender = sender.clone();
+                let worker_coordinates = coordinates
+                    .iter()
+                    .copied()
+                    .skip(worker_index)
+                    .step_by(worker_count)
+                    .collect::<Vec<_>>();
+                let mut generator = self.clone();
+                scope.spawn(move || {
+                    for (x, z) in worker_coordinates {
+                        let blocks = generator.generate_chunk_blocks(x, z).blocks;
+                        sender.send((x, z, blocks)).expect("chunk receiver exists");
+                    }
+                });
+            }
+            drop(sender);
+            receiver.iter().collect()
+        })
+    }
+
+    fn generate_chunk_blocks_owned(&self, chunk_x: i32, chunk_z: i32) -> Vec<u8> {
+        let mut generator = self.clone();
+        generator.generate_chunk_blocks(chunk_x, chunk_z).blocks
     }
 
     fn populate_one(
