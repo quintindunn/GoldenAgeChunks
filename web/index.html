@@ -337,21 +337,15 @@
     function requiredRadius() {
       const halfWidthChunks = canvas.clientWidth / (zoom * 32);
       const halfHeightChunks = canvas.clientHeight / (zoom * 32);
-      return Math.max(1, Math.min(64, Math.ceil(Math.max(halfWidthChunks, halfHeightChunks)) + 3));
+      // Keep one full screen of terrain ahead of the viewport. The larger
+      // axis is sufficient for diagonal pans because the loaded region is a
+      // square and both X and Z bounds are checked before reloading.
+      const halfScreenChunks = Math.max(halfWidthChunks, halfHeightChunks);
+      return Math.max(1, Math.min(256, Math.ceil(halfScreenChunks * 3) + 3));
     }
 
     function regionHasViewportBuffer() {
       if (!region) return false;
-      if (requiredRadius() >= 31) {
-        const centerChunkX = worldToChunk(Math.round(viewCenterX));
-        const centerChunkZ = worldToChunk(Math.round(viewCenterZ));
-        const minChunkX = region.min_x;
-        const minChunkZ = region.min_z;
-        const maxChunkX = minChunkX + Math.floor(region.width / 16) - 1;
-        const maxChunkZ = minChunkZ + Math.floor(region.depth / 16) - 1;
-        return centerChunkX >= minChunkX + 4 && centerChunkX <= maxChunkX - 4
-          && centerChunkZ >= minChunkZ + 4 && centerChunkZ <= maxChunkZ - 4;
-      }
       const bounds = visibleBounds();
       const minX = region.min_x * 16;
       const minZ = region.min_z * 16;
