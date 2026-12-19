@@ -97,8 +97,7 @@ impl A104TerrainGenerator {
             chunk_x,
             chunk_z,
             blocks: world
-                .chunks
-                .remove(&(chunk_x, chunk_z))
+                .take_chunk(chunk_x, chunk_z)
                 .expect("requested terrain chunk exists"),
         }
     }
@@ -111,7 +110,12 @@ impl A104TerrainGenerator {
         depth_chunks: u32,
         stage: PopulationStage,
     ) -> PopulationWorld {
-        let mut world = PopulationWorld::default();
+        let mut world = PopulationWorld::new(
+            min_chunk_x - 1,
+            min_chunk_z - 1,
+            width_chunks + 2,
+            depth_chunks + 2,
+        );
         let max_chunk_x = min_chunk_x + width_chunks as i32;
         let max_chunk_z = min_chunk_z + depth_chunks as i32;
 
@@ -121,7 +125,7 @@ impl A104TerrainGenerator {
         for x in (min_chunk_x - 1)..=max_chunk_x {
             for z in (min_chunk_z - 1)..=max_chunk_z {
                 let chunk = self.generate_chunk_blocks(x, z);
-                world.chunks.insert((x, z), chunk.blocks);
+                world.insert_chunk(x, z, chunk.blocks);
             }
         }
 
@@ -350,8 +354,7 @@ impl A104TerrainGenerator {
                 let chunk_x = min_chunk_x + chunk_x as i32;
                 let chunk_z = min_chunk_z + chunk_z as i32;
                 let blocks = world
-                    .chunks
-                    .get(&(chunk_x, chunk_z))
+                    .chunk(chunk_x, chunk_z)
                     .expect("requested terrain chunk exists");
                 cells.extend(surface_from_blocks(chunk_x, chunk_z, blocks).cells);
             }
@@ -417,8 +420,7 @@ impl A104TerrainGenerator {
                 let chunk_x = min_chunk_x + chunk_x as i32;
                 let chunk_z = min_chunk_z + chunk_z as i32;
                 let blocks = world
-                    .chunks
-                    .get(&(chunk_x, chunk_z))
+                    .chunk(chunk_x, chunk_z)
                     .expect("requested terrain chunk exists");
                 cells.extend(surface_from_blocks(chunk_x, chunk_z, blocks).cells);
                 if !layers.is_empty() {
@@ -488,8 +490,7 @@ impl A104TerrainGenerator {
                     let chunk_x = min_chunk_x + chunk_x as i32;
                     let chunk_z = min_chunk_z + chunk_z as i32;
                     let blocks = world
-                        .chunks
-                        .get(&(chunk_x, chunk_z))
+                        .chunk(chunk_x, chunk_z)
                         .expect("requested terrain chunk exists");
                     collect_feature_points(chunk_x, chunk_z, blocks, layers, &mut points);
                 }

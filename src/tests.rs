@@ -131,8 +131,8 @@ fn staged_population_matches_full_generation_for_requested_layers() {
 
         for chunk_z in 2..4 {
             for chunk_x in -1..1 {
-                let staged_blocks = staged_world.chunks.get(&(chunk_x, chunk_z)).unwrap();
-                let full_blocks = full_world.chunks.get(&(chunk_x, chunk_z)).unwrap();
+                let staged_blocks = staged_world.chunk(chunk_x, chunk_z).unwrap();
+                let full_blocks = full_world.chunk(chunk_x, chunk_z).unwrap();
                 let mut staged_points = Vec::new();
                 let mut full_points = Vec::new();
                 collect_feature_points(

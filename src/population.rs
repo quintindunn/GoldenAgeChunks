@@ -3,7 +3,6 @@
 use crate::constants::*;
 use crate::features::block_index;
 use crate::noise::{cos_table, sin_table, JavaRandom};
-use std::collections::HashMap;
 
 /// The last population stage required by a query. Each stage includes all
 /// earlier stages because those passes can affect block state or RNG state.
@@ -31,19 +30,67 @@ impl PopulationStage {
     }
 }
 
-#[derive(Default)]
 pub(crate) struct PopulationWorld {
-    pub(crate) chunks: HashMap<(i32, i32), Vec<u8>>,
+    min_chunk_x: i32,
+    min_chunk_z: i32,
+    width_chunks: i32,
+    depth_chunks: i32,
+    chunks: Vec<Vec<u8>>,
 }
 
 impl PopulationWorld {
+    pub(crate) fn new(
+        min_chunk_x: i32,
+        min_chunk_z: i32,
+        width_chunks: u32,
+        depth_chunks: u32,
+    ) -> Self {
+        Self {
+            min_chunk_x,
+            min_chunk_z,
+            width_chunks: width_chunks as i32,
+            depth_chunks: depth_chunks as i32,
+            chunks: vec![Vec::new(); width_chunks as usize * depth_chunks as usize],
+        }
+    }
+
+    fn chunk_index(&self, chunk_x: i32, chunk_z: i32) -> Option<usize> {
+        let local_x = chunk_x - self.min_chunk_x;
+        let local_z = chunk_z - self.min_chunk_z;
+        if local_x < 0
+            || local_x >= self.width_chunks
+            || local_z < 0
+            || local_z >= self.depth_chunks
+        {
+            return None;
+        }
+        Some((local_z * self.width_chunks + local_x) as usize)
+    }
+
+    pub(crate) fn insert_chunk(&mut self, chunk_x: i32, chunk_z: i32, blocks: Vec<u8>) {
+        if let Some(index) = self.chunk_index(chunk_x, chunk_z) {
+            self.chunks[index] = blocks;
+        }
+    }
+
+    pub(crate) fn chunk(&self, chunk_x: i32, chunk_z: i32) -> Option<&[u8]> {
+        self.chunk_index(chunk_x, chunk_z)
+            .and_then(|index| self.chunks[index].get(..))
+    }
+
+    pub(crate) fn take_chunk(&mut self, chunk_x: i32, chunk_z: i32) -> Option<Vec<u8>> {
+        self.chunk_index(chunk_x, chunk_z).and_then(|index| {
+            (!self.chunks[index].is_empty()).then(|| std::mem::take(&mut self.chunks[index]))
+        })
+    }
+
     pub(crate) fn get(&self, x: i32, y: i32, z: i32) -> u8 {
         if !(0..128).contains(&y) {
             return 0;
         }
         let chunk_x = x.div_euclid(16);
         let chunk_z = z.div_euclid(16);
-        let blocks = match self.chunks.get(&(chunk_x, chunk_z)) {
+        let blocks = match self.chunk(chunk_x, chunk_z) {
             Some(blocks) => blocks,
             None => return 0,
         };
@@ -63,7 +110,8 @@ impl PopulationWorld {
         }
         let chunk_x = x.div_euclid(16);
         let chunk_z = z.div_euclid(16);
-        if let Some(blocks) = self.chunks.get_mut(&(chunk_x, chunk_z)) {
+        if let Some(index) = self.chunk_index(chunk_x, chunk_z) {
+            let blocks = &mut self.chunks[index];
             let index = block_index(
                 x.rem_euclid(16) as usize,
                 y as usize,
