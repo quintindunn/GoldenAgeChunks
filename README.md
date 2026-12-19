@@ -46,4 +46,8 @@ bash tools/validate_a104.sh /path/to/MinecraftVersions-a1.0.4
 The script compiles a tiny adapter against the reference checkout's existing
 `minecraft/bin` classes, builds the Rust dump helper, and compares exact 32,768
 byte chunk arrays. It only reads the reference checkout and does not modify or
-push to Forgejo.
+push to Forgejo. `a1.0.4` validation requires Java 8; set `REFERENCE_JAVA_HOME`
+if Java 8 is not installed in a standard location. The shared
+`tools/validate/java_runtime.sh` selector lets each future game-version
+validator declare its own required Java major instead of inheriting the system
+default.

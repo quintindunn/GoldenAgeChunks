@@ -21,13 +21,14 @@ if [[ ! -d "$reference_bin" ]]; then
 fi
 
 command -v cargo >/dev/null || { echo "cargo is required" >&2; exit 2; }
-command -v javac >/dev/null || { echo "javac is required" >&2; exit 2; }
-command -v java >/dev/null || { echo "java is required" >&2; exit 2; }
+
+source "$project_root/tools/validate/java_runtime.sh"
+select_java_runtime 8
 
 build_dir=$(mktemp -d)
 trap 'rm -rf "$build_dir"' EXIT
 
-javac -cp "$reference_bin" -d "$build_dir" \
+"$JAVAC_BIN" -cp "$reference_bin" -d "$build_dir" \
     "$project_root/tools/validate_a104/ReferenceChunkDump.java"
 cargo build --manifest-path "$project_root/Cargo.toml" --release --bin dump_chunk >/dev/null
 
@@ -49,7 +50,7 @@ for seed in "${seeds[@]}"; do
             rust_output="$build_dir/rust.bin"
             java_output="$build_dir/java.bin"
             "$rust_dump" "$seed" "$chunk_x" "$chunk_z" "$snow" >"$rust_output"
-            java -cp "$build_dir:$reference_bin" net.minecraft.src.ReferenceChunkDump \
+            "$JAVA_BIN" -cp "$build_dir:$reference_bin" net.minecraft.src.ReferenceChunkDump \
                 "$seed" "$chunk_x" "$chunk_z" "$snow" >"$java_output"
 
             if ! cmp -s "$rust_output" "$java_output"; then

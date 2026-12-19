@@ -2,6 +2,7 @@ package net.minecraft.src;
 
 import java.io.OutputStream;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.Random;
 
 /** Emits the raw terrain/surface block array from the original a1.0.4 code. */
@@ -24,12 +25,14 @@ public final class ReferenceChunkDump {
         // run spawn selection and populate files on disk.
         World world = (World) UnsafeAccess.allocate(World.class);
         world.snowCovered = snowCovered;
+        world.randomSeed = seed;
 
         ChunkProviderGenerate generator = new ChunkProviderGenerate(world, seed);
         setChunkSeed(generator, chunkX, chunkZ);
         byte[] blocks = new byte[16 * 16 * 128];
         generator.generateTerrain(chunkX, chunkZ, blocks);
         generator.replaceSurfaceBlocks(chunkX, chunkZ, blocks);
+        carveCaves(generator, chunkX, chunkZ, blocks);
 
         // OutputStream writes each signed Java byte as its low eight bits,
         // which is the exact representation needed for byte-for-byte diffing.
@@ -44,6 +47,13 @@ public final class ReferenceChunkDump {
         field.setAccessible(true);
         Random random = (Random) field.get(generator);
         random.setSeed((long) chunkX * 341873128712L + (long) chunkZ * 132897987541L);
+    }
+
+    private static void carveCaves(ChunkProviderGenerate generator, int chunkX, int chunkZ, byte[] blocks)
+            throws ReflectiveOperationException {
+        Method method = ChunkProviderGenerate.class.getDeclaredMethod("c", int.class, int.class, byte[].class);
+        method.setAccessible(true);
+        method.invoke(generator, chunkX, chunkZ, blocks);
     }
 
     private static final class UnsafeAccess {
