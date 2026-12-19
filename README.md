@@ -4,7 +4,7 @@ Local Chunkbase-style tooling for early Minecraft world generation, written in R
 
 ## First milestone
 
-The current milestone ports the terrain and noise path from the `a1.0.4` branch of the local `MinecraftVersions` repository. It also verifies that the next `a1.0.5-2149` terrain implementation is unchanged, so both versions can share this terrain path while later population differences remain isolated. It provides:
+The current milestone ports the terrain and noise path from the `a1.0.4` branch of the local `MinecraftVersions` repository, verifies the unchanged terrain path through `a1.0.6`, and adds the a1.0.6 population differences. It provides:
 
 - a reusable Rust library for deterministic chunk and rectangular range queries;
 - explicit terrain-only and cave-aware generation APIs, so callers do not pay
@@ -12,8 +12,8 @@ The current milestone ports the terrain and noise path from the `a1.0.4` branch 
 - numeric and text seed parsing compatible with Java's old string hash behavior;
 - a local web viewer with persistent seed input, version selection, world-coordinate navigation with automatic chunk translation, buffered viewport loading, panning, zooming, hover inspection, a chunk grid, and height shading;
 - a top-down surface map using the original terrain, cave, and population algorithms;
-- a populated-chunk API covering a1.0.4 ores, dungeons, trees, flowers, mushrooms,
-  liquid springs, and snow placement;
+- a populated-chunk API covering a1.0.4–a1.0.6 ores, dungeons, trees, flowers,
+  mushrooms, liquid springs, snow placement, a1.0.6 big trees, and cactus;
 - a feature query API for world-space ore, tree, vegetation, dungeon, and liquid
   points across arbitrary chunk ranges; the web viewer requests only enabled
   overlay layers and shares the population pass with the surface map;
@@ -97,18 +97,20 @@ That comparison includes the original population ordering and exact block edits
 across chunk borders.
 
 The a1.0.5-2149 and a1.0.5_01 sources have the same `generateTerrain`
-implementation as a1.0.4. The dedicated validator protects that compatibility
-against either next-version reference, including caves and both snow flag
-states:
+implementation as a1.0.4. The a1.0.6 source also keeps that terrain/cave path,
+but changes population with big-tree selection, cactus placement, and its snow
+lookup. The dedicated validators protect those compatibility boundaries,
+including caves, population, and both snow flag states:
 
 ```sh
 bash tools/validate_a105.sh /path/to/MinecraftVersions-a1.0.5-reference
+bash tools/validate_a106.sh /path/to/MinecraftVersions-a1.0.6
 ```
 
-The a1.0.5 population pass changes snow placement lookup, but it does not
-change terrain generation. That population-specific change will be added when
-the version's population API is promoted rather than being mixed into the
-shared terrain implementation.
+The a1.0.5 and a1.0.6 population passes use the newer top-solid-or-liquid snow
+lookup. a1.0.6 also selects the original big-tree generator on 10% of
+population passes and adds its cactus pass. These differences are isolated
+behind the version-aware population mode.
 
 ## Version benchmarks
 
@@ -118,5 +120,5 @@ Run the ten-workload version benchmark with:
 cargo run --release --bin benchmark_versions
 ```
 
-The recorded a1.0.4 and a1.0.5-2149 results are in
+The recorded a1.0.4, a1.0.5-2149, and a1.0.6 results are in
 [`benchmarks/version-benchmarks.md`](benchmarks/version-benchmarks.md).
