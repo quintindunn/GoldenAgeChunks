@@ -29,9 +29,14 @@ fn main() -> io::Result<()> {
             )
         })?;
     let snow_covered = args.next().as_deref() == Some("1");
+    let populated = args.next().as_deref() == Some("populated");
 
     let mut generator = A104TerrainGenerator::with_snow_covered(seed, snow_covered);
-    let chunk = generator.generate_chunk_blocks(chunk_x, chunk_z);
+    let chunk = if populated {
+        generator.generate_populated_chunk(chunk_x, chunk_z)
+    } else {
+        generator.generate_chunk_blocks(chunk_x, chunk_z)
+    };
     io::stdout().write_all(&chunk.blocks)
 }
 

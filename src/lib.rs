@@ -5,6 +5,7 @@
 //! of making the web viewer the source of truth: future versions and tools can
 //! query chunks directly without going through HTTP.
 
+use std::collections::HashMap;
 use std::sync::OnceLock;
 
 const CHUNK_SIZE: usize = 16;
@@ -22,6 +23,21 @@ const BLOCK_LAVA_MOVING: u8 = 10;
 const BLOCK_SAND: u8 = 12;
 const BLOCK_GRAVEL: u8 = 13;
 const BLOCK_ICE: u8 = 79;
+const BLOCK_COAL_ORE: u8 = 16;
+const BLOCK_IRON_ORE: u8 = 15;
+const BLOCK_GOLD_ORE: u8 = 14;
+const BLOCK_WOOD: u8 = 17;
+const BLOCK_LEAVES: u8 = 18;
+const BLOCK_YELLOW_FLOWER: u8 = 37;
+const BLOCK_RED_FLOWER: u8 = 38;
+const BLOCK_BROWN_MUSHROOM: u8 = 39;
+const BLOCK_RED_MUSHROOM: u8 = 40;
+const BLOCK_COBBLESTONE: u8 = 4;
+const BLOCK_MOSSY_COBBLESTONE: u8 = 48;
+const BLOCK_MOB_SPAWNER: u8 = 52;
+const BLOCK_CHEST: u8 = 54;
+const BLOCK_DIAMOND_ORE: u8 = 56;
+const BLOCK_REDSTONE_ORE: u8 = 73;
 
 /// A single top-down map cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,6 +139,7 @@ pub struct A104TerrainGenerator {
     noise_gen5: NoiseGeneratorOctaves,
     noise_gen6: NoiseGeneratorOctaves,
     noise_gen7: NoiseGeneratorOctaves,
+    mob_spawner_noise: NoiseGeneratorOctaves,
 }
 
 impl A104TerrainGenerator {
@@ -146,6 +163,7 @@ impl A104TerrainGenerator {
             noise_gen5: NoiseGeneratorOctaves::new(&mut rand, 4),
             noise_gen6: NoiseGeneratorOctaves::new(&mut rand, 10),
             noise_gen7: NoiseGeneratorOctaves::new(&mut rand, 16),
+            mob_spawner_noise: NoiseGeneratorOctaves::new(&mut rand, 8),
         }
     }
 
@@ -176,35 +194,201 @@ impl A104TerrainGenerator {
         }
     }
 
-    pub fn generate_chunk_surface(&mut self, chunk_x: i32, chunk_z: i32) -> ChunkSurface {
-        let chunk = self.generate_chunk_blocks(chunk_x, chunk_z);
-
-        let mut cells = Vec::with_capacity(CHUNK_SIZE * CHUNK_SIZE);
-        for local_z in 0..CHUNK_SIZE {
-            for local_x in 0..CHUNK_SIZE {
-                let mut height = 0;
-                let mut block_id = BLOCK_AIR;
-                for y in (0..WORLD_HEIGHT).rev() {
-                    let block = chunk.blocks[block_index(local_x, y, local_z)];
-                    if block != BLOCK_AIR {
-                        height = y as u8;
-                        block_id = block;
-                        break;
-                    }
-                }
-
-                cells.push(SurfaceCell {
-                    world_x: chunk_x * CHUNK_SIZE as i32 + local_x as i32,
-                    world_z: chunk_z * CHUNK_SIZE as i32 + local_z as i32,
-                    height,
-                    block_id,
-                });
+    /// Generate a chunk after a1.0.4's population pass. Population is allowed
+    /// to spill across chunk borders, so the four population origins that can
+    /// affect the requested chunk are applied to a small terrain-backed world.
+    pub fn generate_populated_chunk(&mut self, chunk_x: i32, chunk_z: i32) -> ChunkBlocks {
+        let mut world = PopulationWorld::default();
+        for x in (chunk_x - 1)..=(chunk_x + 1) {
+            for z in (chunk_z - 1)..=(chunk_z + 1) {
+                let chunk = self.generate_chunk_blocks(x, z);
+                world.chunks.insert((x, z), chunk.blocks);
             }
         }
 
-        ChunkSurface {
+        for (x, z) in [
+            (chunk_x - 1, chunk_z - 1),
+            (chunk_x - 1, chunk_z),
+            (chunk_x, chunk_z - 1),
+            (chunk_x, chunk_z),
+        ] {
+            self.populate_one(x, z, &mut world);
+        }
+
+        ChunkBlocks {
             chunk_x,
             chunk_z,
+            blocks: world
+                .chunks
+                .remove(&(chunk_x, chunk_z))
+                .expect("requested terrain chunk exists"),
+        }
+    }
+
+    fn populate_one(&mut self, chunk_x: i32, chunk_z: i32, world: &mut PopulationWorld) {
+        self.rand.set_seed(self.world_seed);
+        let odd_x = self.rand.next_long() / 2 * 2 + 1;
+        let odd_z = self.rand.next_long() / 2 * 2 + 1;
+        self.rand.set_seed(
+            (chunk_x as i64)
+                .wrapping_mul(odd_x)
+                .wrapping_add((chunk_z as i64).wrapping_mul(odd_z))
+                ^ self.world_seed,
+        );
+
+        let origin_x = chunk_x * 16;
+        let origin_z = chunk_z * 16;
+        for _ in 0..4 {
+            let x = origin_x + self.rand.next_int(16) + 8;
+            let y = self.rand.next_int(128);
+            let z = origin_z + self.rand.next_int(16) + 8;
+            let _ = generate_dungeon(world, &mut self.rand, x, y, z);
+        }
+        for _ in 0..20 {
+            let (x, y, z) = self.next_population_position(origin_x, origin_z, 0, 128, 0);
+            generate_minable(world, &mut self.rand, x, y, z, BLOCK_DIRT, 32);
+        }
+        for _ in 0..10 {
+            let (x, y, z) = self.next_population_position(origin_x, origin_z, 0, 128, 0);
+            generate_minable(world, &mut self.rand, x, y, z, BLOCK_GRAVEL, 32);
+        }
+        for _ in 0..20 {
+            let (x, y, z) = self.next_population_position(origin_x, origin_z, 0, 128, 0);
+            generate_minable(world, &mut self.rand, x, y, z, BLOCK_COAL_ORE, 16);
+        }
+        for _ in 0..20 {
+            let (x, y, z) = self.next_population_position(origin_x, origin_z, 0, 64, 0);
+            generate_minable(world, &mut self.rand, x, y, z, BLOCK_IRON_ORE, 8);
+        }
+        for _ in 0..2 {
+            let (x, y, z) = self.next_population_position(origin_x, origin_z, 0, 32, 0);
+            generate_minable(world, &mut self.rand, x, y, z, BLOCK_GOLD_ORE, 8);
+        }
+        for _ in 0..8 {
+            let (x, y, z) = self.next_population_position(origin_x, origin_z, 0, 16, 0);
+            generate_minable(world, &mut self.rand, x, y, z, BLOCK_REDSTONE_ORE, 7);
+        }
+        let (x, y, z) = self.next_population_position(origin_x, origin_z, 0, 16, 0);
+        generate_minable(world, &mut self.rand, x, y, z, BLOCK_DIAMOND_ORE, 7);
+
+        let noise = self
+            .mob_spawner_noise
+            .generate_noise_2d(origin_x as f64 * 0.5, origin_z as f64 * 0.5);
+        let mut tree_count = ((noise / 8.0 + self.rand.next_double() * 4.0 + 4.0) / 3.0) as i32;
+        if tree_count < 0 {
+            tree_count = 0;
+        }
+        if self.rand.next_int(10) == 0 {
+            tree_count += 1;
+        }
+        for _ in 0..tree_count {
+            let x = origin_x + self.rand.next_int(16) + 8;
+            let z = origin_z + self.rand.next_int(16) + 8;
+            let y = world.height_value(x, z);
+            generate_tree(world, &mut self.rand, x, y, z);
+        }
+
+        for _ in 0..2 {
+            let (x, y, z) = self.next_population_position(origin_x, origin_z, 8, 128, 8);
+            generate_flower(world, &mut self.rand, x, y, z, BLOCK_YELLOW_FLOWER);
+        }
+        if self.rand.next_int(2) == 0 {
+            let (x, y, z) = self.next_population_position(origin_x, origin_z, 8, 128, 8);
+            generate_flower(world, &mut self.rand, x, y, z, BLOCK_RED_FLOWER);
+        }
+        if self.rand.next_int(4) == 0 {
+            let (x, y, z) = self.next_population_position(origin_x, origin_z, 8, 128, 8);
+            generate_flower(world, &mut self.rand, x, y, z, BLOCK_BROWN_MUSHROOM);
+        }
+        if self.rand.next_int(8) == 0 {
+            let (x, y, z) = self.next_population_position(origin_x, origin_z, 8, 128, 8);
+            generate_flower(world, &mut self.rand, x, y, z, BLOCK_RED_MUSHROOM);
+        }
+        for _ in 0..50 {
+            let x = origin_x + self.rand.next_int(16) + 8;
+            let y_bound = self.rand.next_int(120) + 8;
+            let y = self.rand.next_int(y_bound);
+            let z = origin_z + self.rand.next_int(16) + 8;
+            generate_liquid(world, &mut self.rand, x, y, z, BLOCK_WATER_MOVING);
+        }
+        for _ in 0..20 {
+            let x = origin_x + self.rand.next_int(16) + 8;
+            let inner = self.rand.next_int(112) + 8;
+            let middle = self.rand.next_int(inner) + 8;
+            let y = self.rand.next_int(middle);
+            let z = origin_z + self.rand.next_int(16) + 8;
+            generate_liquid(world, &mut self.rand, x, y, z, BLOCK_LAVA_MOVING);
+        }
+        if self.snow_covered {
+            for x in (origin_x + 8)..(origin_x + 24) {
+                for z in (origin_z + 8)..(origin_z + 24) {
+                    let y = world.height_value(x, z);
+                    if y > 0
+                        && y < 128
+                        && world.get(x, y, z) == BLOCK_AIR
+                        && world.is_solid(x, y - 1, z)
+                        && world.get(x, y - 1, z) != BLOCK_ICE
+                    {
+                        world.set(x, y, z, 78);
+                    }
+                }
+            }
+        }
+    }
+
+    fn next_population_position(
+        &mut self,
+        origin_x: i32,
+        origin_z: i32,
+        x_offset: i32,
+        y_bound: i32,
+        z_offset: i32,
+    ) -> (i32, i32, i32) {
+        (
+            origin_x + self.rand.next_int(16) + x_offset,
+            self.rand.next_int(y_bound),
+            origin_z + self.rand.next_int(16) + z_offset,
+        )
+    }
+
+    pub fn generate_chunk_surface(&mut self, chunk_x: i32, chunk_z: i32) -> ChunkSurface {
+        let chunk = self.generate_chunk_blocks(chunk_x, chunk_z);
+        surface_from_blocks(chunk_x, chunk_z, &chunk.blocks)
+    }
+
+    pub fn generate_populated_surface(&mut self, chunk_x: i32, chunk_z: i32) -> ChunkSurface {
+        let chunk = self.generate_populated_chunk(chunk_x, chunk_z);
+        surface_from_blocks(chunk_x, chunk_z, &chunk.blocks)
+    }
+
+    pub fn generate_populated_region(
+        &mut self,
+        min_chunk_x: i32,
+        min_chunk_z: i32,
+        width_chunks: u32,
+        depth_chunks: u32,
+    ) -> SurfaceRegion {
+        let width_chunks = width_chunks.clamp(1, 64);
+        let depth_chunks = depth_chunks.clamp(1, 64);
+        let mut cells = Vec::with_capacity(
+            width_chunks as usize * depth_chunks as usize * CHUNK_SIZE * CHUNK_SIZE,
+        );
+        for chunk_z in 0..depth_chunks {
+            for chunk_x in 0..width_chunks {
+                cells.extend(
+                    self.generate_populated_surface(
+                        min_chunk_x + chunk_x as i32,
+                        min_chunk_z + chunk_z as i32,
+                    )
+                    .cells,
+                );
+            }
+        }
+        SurfaceRegion {
+            min_chunk_x,
+            min_chunk_z,
+            width_chunks,
+            depth_chunks,
             cells,
         }
     }
@@ -242,7 +426,6 @@ impl A104TerrainGenerator {
             cells,
         }
     }
-
     fn generate_terrain(&mut self, chunk_x: i32, chunk_z: i32, blocks: &mut [u8]) {
         let x_size = 5;
         let y_size = 17;
@@ -484,8 +667,8 @@ impl A104TerrainGenerator {
         let center_z = chunk_z as f64 * 16.0 + 8.0;
         let mut yaw_delta = 0.0f32;
         let mut pitch_delta = 0.0f32;
-        let debug_seed = self.rand.next_long();
-        let mut random = JavaRandom::new(debug_seed);
+        let tunnel_seed = self.rand.next_long();
+        let mut random = JavaRandom::new(tunnel_seed);
 
         let mut length = end;
         if length <= 0 {
@@ -772,8 +955,400 @@ impl A104TerrainGenerator {
     }
 }
 
+fn surface_from_blocks(chunk_x: i32, chunk_z: i32, blocks: &[u8]) -> ChunkSurface {
+    let mut cells = Vec::with_capacity(CHUNK_SIZE * CHUNK_SIZE);
+    for local_z in 0..CHUNK_SIZE {
+        for local_x in 0..CHUNK_SIZE {
+            let mut height = 0;
+            let mut block_id = BLOCK_AIR;
+            for y in (0..WORLD_HEIGHT).rev() {
+                let block = blocks[block_index(local_x, y, local_z)];
+                if block != BLOCK_AIR {
+                    height = y as u8;
+                    block_id = block;
+                    break;
+                }
+            }
+            cells.push(SurfaceCell {
+                world_x: chunk_x * CHUNK_SIZE as i32 + local_x as i32,
+                world_z: chunk_z * CHUNK_SIZE as i32 + local_z as i32,
+                height,
+                block_id,
+            });
+        }
+    }
+    ChunkSurface {
+        chunk_x,
+        chunk_z,
+        cells,
+    }
+}
+
 fn block_index(x: usize, y: usize, z: usize) -> usize {
     (x << 11) | (z << 7) | y
+}
+
+#[derive(Default)]
+struct PopulationWorld {
+    chunks: HashMap<(i32, i32), Vec<u8>>,
+}
+
+impl PopulationWorld {
+    fn get(&self, x: i32, y: i32, z: i32) -> u8 {
+        if !(0..128).contains(&y) {
+            return 0;
+        }
+        let chunk_x = x.div_euclid(16);
+        let chunk_z = z.div_euclid(16);
+        let blocks = match self.chunks.get(&(chunk_x, chunk_z)) {
+            Some(blocks) => blocks,
+            None => return 0,
+        };
+        block_index(
+            x.rem_euclid(16) as usize,
+            y as usize,
+            z.rem_euclid(16) as usize,
+        )
+        .checked_sub(0)
+        .map(|index| blocks[index])
+        .unwrap_or(0)
+    }
+
+    fn set(&mut self, x: i32, y: i32, z: i32, block: u8) {
+        if !(0..128).contains(&y) {
+            return;
+        }
+        let chunk_x = x.div_euclid(16);
+        let chunk_z = z.div_euclid(16);
+        if let Some(blocks) = self.chunks.get_mut(&(chunk_x, chunk_z)) {
+            let index = block_index(
+                x.rem_euclid(16) as usize,
+                y as usize,
+                z.rem_euclid(16) as usize,
+            );
+            blocks[index] = block;
+        }
+    }
+
+    fn height_value(&self, x: i32, z: i32) -> i32 {
+        for y in (0..128).rev() {
+            if self.get(x, y, z) != BLOCK_AIR {
+                return y + 1;
+            }
+        }
+        0
+    }
+
+    fn is_solid(&self, x: i32, y: i32, z: i32) -> bool {
+        is_solid_block(self.get(x, y, z))
+    }
+
+    fn can_see_sky(&self, x: i32, y: i32, z: i32) -> bool {
+        (y..128).all(|level| !is_opaque_block(self.get(x, level, z)))
+    }
+}
+
+fn is_solid_block(block: u8) -> bool {
+    !matches!(
+        block,
+        BLOCK_AIR
+            | BLOCK_WATER_MOVING
+            | BLOCK_WATER_STILL
+            | BLOCK_LAVA_MOVING
+            | 11
+            | 31
+            | BLOCK_YELLOW_FLOWER
+            | BLOCK_RED_FLOWER
+            | BLOCK_BROWN_MUSHROOM
+            | BLOCK_RED_MUSHROOM
+            | 50
+            | 51
+            | 55
+            | 59
+            | 63
+            | 64
+            | 68
+            | 69
+            | 75
+            | 76
+            | 77
+            | 78
+    )
+}
+
+fn is_opaque_block(block: u8) -> bool {
+    is_solid_block(block)
+        && !matches!(
+            block,
+            BLOCK_LEAVES | BLOCK_ICE | BLOCK_CHEST | BLOCK_MOB_SPAWNER
+        )
+}
+
+fn generate_minable(
+    world: &mut PopulationWorld,
+    random: &mut JavaRandom,
+    x: i32,
+    y: i32,
+    z: i32,
+    block: u8,
+    count: i32,
+) {
+    let angle = random.next_float() * std::f32::consts::PI;
+    let sin = sin_table(angle);
+    let cos = cos_table(angle);
+    let x0 = (x + 8) as f32 + sin * count as f32 / 8.0;
+    let x1 = (x + 8) as f32 - sin * count as f32 / 8.0;
+    let z0 = (z + 8) as f32 + cos * count as f32 / 8.0;
+    let z1 = (z + 8) as f32 - cos * count as f32 / 8.0;
+    let y0 = (y + random.next_int(3) + 2) as f64;
+    let y1 = (y + random.next_int(3) + 2) as f64;
+    for step in 0..=count {
+        let t = step as f64 / count as f64;
+        let center_x = x0 as f64 + (x1 as f64 - x0 as f64) * t;
+        let center_y = y0 + (y1 - y0) * t;
+        let center_z = z0 as f64 + (z1 as f64 - z0 as f64) * t;
+        let random_radius = random.next_double() * count as f64 / 16.0;
+        let radius_x = (sin_table(step as f32 * std::f32::consts::PI / count as f32) + 1.0) as f64
+            * random_radius
+            + 1.0;
+        let radius_y = radius_x;
+        let min_x = (center_x - radius_x / 2.0) as i32;
+        let max_x = (center_x + radius_x / 2.0) as i32;
+        let min_y = (center_y - radius_y / 2.0) as i32;
+        let max_y = (center_y + radius_y / 2.0) as i32;
+        let min_z = (center_z - radius_x / 2.0) as i32;
+        let max_z = (center_z + radius_x / 2.0) as i32;
+        for block_x in min_x..=max_x {
+            for block_y in min_y..=max_y {
+                for block_z in min_z..=max_z {
+                    let nx = (block_x as f64 + 0.5 - center_x) / (radius_x / 2.0);
+                    let ny = (block_y as f64 + 0.5 - center_y) / (radius_y / 2.0);
+                    let nz = (block_z as f64 + 0.5 - center_z) / (radius_x / 2.0);
+                    if nx * nx + ny * ny + nz * nz < 1.0
+                        && world.get(block_x, block_y, block_z) == BLOCK_STONE
+                    {
+                        world.set(block_x, block_y, block_z, block);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn generate_liquid(
+    world: &mut PopulationWorld,
+    _random: &mut JavaRandom,
+    x: i32,
+    y: i32,
+    z: i32,
+    liquid: u8,
+) {
+    if world.get(x, y + 1, z) != BLOCK_STONE
+        || world.get(x, y - 1, z) != BLOCK_STONE
+        || (world.get(x, y, z) != BLOCK_AIR && world.get(x, y, z) != BLOCK_STONE)
+    {
+        return;
+    }
+    let stone_neighbors = [(x - 1, y, z), (x + 1, y, z), (x, y, z - 1), (x, y, z + 1)]
+        .into_iter()
+        .filter(|&(x, y, z)| world.get(x, y, z) == BLOCK_STONE)
+        .count();
+    let air_neighbors = [(x - 1, y, z), (x + 1, y, z), (x, y, z - 1), (x, y, z + 1)]
+        .into_iter()
+        .filter(|&(x, y, z)| world.get(x, y, z) == BLOCK_AIR)
+        .count();
+    if stone_neighbors == 3 && air_neighbors == 1 {
+        world.set(x, y, z, liquid);
+    }
+}
+
+fn generate_flower(
+    world: &mut PopulationWorld,
+    random: &mut JavaRandom,
+    x: i32,
+    y: i32,
+    z: i32,
+    flower: u8,
+) {
+    for _ in 0..64 {
+        let px = x + random.next_int(8) - random.next_int(8);
+        let py = y + random.next_int(4) - random.next_int(4);
+        let pz = z + random.next_int(8) - random.next_int(8);
+        let ground = world.get(px, py - 1, pz);
+        let can_stay = if flower == BLOCK_BROWN_MUSHROOM || flower == BLOCK_RED_MUSHROOM {
+            is_opaque_block(ground) && !world.can_see_sky(px, py, pz)
+        } else {
+            (ground == BLOCK_GRASS || ground == BLOCK_DIRT) && world.can_see_sky(px, py, pz)
+        };
+        if world.get(px, py, pz) == BLOCK_AIR && can_stay {
+            world.set(px, py, pz, flower);
+        }
+    }
+}
+
+fn generate_tree(world: &mut PopulationWorld, random: &mut JavaRandom, x: i32, y: i32, z: i32) {
+    let height = random.next_int(3) + 4;
+    if y < 1 || y + height + 1 > 128 {
+        return;
+    }
+    for level in y..=y + 1 + height {
+        let radius = if level == y {
+            0
+        } else if level >= y + 1 + height - 2 {
+            2
+        } else {
+            1
+        };
+        for px in (x - radius)..=(x + radius) {
+            for pz in (z - radius)..=(z + radius) {
+                if !world.get(px, level, pz).eq(&BLOCK_AIR)
+                    && world.get(px, level, pz) != BLOCK_LEAVES
+                {
+                    return;
+                }
+            }
+        }
+    }
+    let ground = world.get(x, y - 1, z);
+    if ground != BLOCK_GRASS && ground != BLOCK_DIRT || y >= 127 - height {
+        return;
+    }
+    world.set(x, y - 1, z, BLOCK_DIRT);
+    for level in (y - 3 + height)..=y + height {
+        let offset = level - (y + height);
+        let radius = 1 - offset / 2;
+        for px in (x - radius)..=(x + radius) {
+            let dx = px - x;
+            for pz in (z - radius)..=(z + radius) {
+                let dz = pz - z;
+                let edge = dx.abs() != radius || dz.abs() != radius;
+                if (edge || (random.next_int(2) != 0 && offset != 0))
+                    && !is_opaque_block(world.get(px, level, pz))
+                {
+                    world.set(px, level, pz, BLOCK_LEAVES);
+                }
+            }
+        }
+    }
+    for level in 0..height {
+        let block = world.get(x, y + level, z);
+        if block == BLOCK_AIR || block == BLOCK_LEAVES {
+            world.set(x, y + level, z, BLOCK_WOOD);
+        }
+    }
+}
+
+fn generate_dungeon(
+    world: &mut PopulationWorld,
+    random: &mut JavaRandom,
+    x: i32,
+    y: i32,
+    z: i32,
+) -> bool {
+    let radius_x = random.next_int(2) + 2;
+    let radius_z = random.next_int(2) + 2;
+    let mut openings = 0;
+    for px in (x - radius_x - 1)..=(x + radius_x + 1) {
+        for py in (y - 1)..=(y + 4) {
+            for pz in (z - radius_z - 1)..=(z + radius_z + 1) {
+                let block = world.get(px, py, pz);
+                if py == y - 1 && !is_solid_block(block) || py == y + 4 && !is_solid_block(block) {
+                    return false;
+                }
+                if (px == x - radius_x - 1
+                    || px == x + radius_x + 1
+                    || pz == z - radius_z - 1
+                    || pz == z + radius_z + 1)
+                    && py == y
+                    && block == BLOCK_AIR
+                    && world.get(px, py + 1, pz) == BLOCK_AIR
+                {
+                    openings += 1;
+                }
+            }
+        }
+    }
+    if !(1..=5).contains(&openings) {
+        return false;
+    }
+    for px in (x - radius_x - 1)..=(x + radius_x + 1) {
+        for py in (y - 1..=y + 3).rev() {
+            for pz in (z - radius_z - 1)..=(z + radius_z + 1) {
+                let interior = px != x - radius_x - 1
+                    && py != y - 1
+                    && pz != z - radius_z - 1
+                    && px != x + radius_x + 1
+                    && py != y + 4
+                    && pz != z + radius_z + 1;
+                if interior {
+                    world.set(px, py, pz, BLOCK_AIR);
+                } else if py >= 0 && !world.is_solid(px, py - 1, pz) {
+                    world.set(px, py, pz, BLOCK_AIR);
+                } else if world.is_solid(px, py, pz) {
+                    world.set(
+                        px,
+                        py,
+                        pz,
+                        if py == y - 1 && random.next_int(4) != 0 {
+                            BLOCK_MOSSY_COBBLESTONE
+                        } else {
+                            BLOCK_COBBLESTONE
+                        },
+                    );
+                }
+            }
+        }
+    }
+    for _ in 0..2 {
+        'chest_attempts: for _ in 0..3 {
+            let chest_x = x + random.next_int(radius_x * 2 + 1) - radius_x;
+            let chest_z = z + random.next_int(radius_z * 2 + 1) - radius_z;
+            if world.get(chest_x, y, chest_z) == BLOCK_AIR {
+                let adjacent = [
+                    world.is_solid(chest_x - 1, y, chest_z),
+                    world.is_solid(chest_x + 1, y, chest_z),
+                    world.is_solid(chest_x, y, chest_z - 1),
+                    world.is_solid(chest_x, y, chest_z + 1),
+                ]
+                .into_iter()
+                .filter(|solid| *solid)
+                .count();
+                if adjacent == 1 {
+                    world.set(chest_x, y, chest_z, BLOCK_CHEST);
+                    for _ in 0..8 {
+                        let loot = random.next_int(11);
+                        let has_item = match loot {
+                            0 | 2 | 6 => true,
+                            1 | 3 | 4 | 5 | 8 => {
+                                if matches!(loot, 1 | 3 | 4 | 5 | 8) {
+                                    if loot == 8 {
+                                        random.next_int(2) == 0
+                                    } else {
+                                        random.next_int(4);
+                                        true
+                                    }
+                                } else {
+                                    true
+                                }
+                            }
+                            7 => random.next_int(100) == 0,
+                            _ => false,
+                        };
+                        if has_item {
+                            if matches!(loot, 1 | 3 | 4 | 5 | 8) && loot == 8 {
+                                random.next_int(4);
+                            }
+                            random.next_int(27);
+                        }
+                    }
+                    break 'chest_attempts;
+                }
+            }
+        }
+    }
+    world.set(x, y, z, BLOCK_MOB_SPAWNER);
+    random.next_int(4);
+    true
 }
 
 /// Parse a Minecraft-style seed field. Numeric values are preserved; text
@@ -801,6 +1376,19 @@ fn color_for_block(block_id: u8) -> (u8, u8, u8) {
         BLOCK_ICE => (174, 214, 232),
         BLOCK_SAND => (218, 205, 133),
         BLOCK_GRAVEL => (145, 145, 145),
+        BLOCK_COAL_ORE => (55, 55, 55),
+        BLOCK_IRON_ORE => (190, 145, 115),
+        BLOCK_GOLD_ORE => (224, 192, 64),
+        BLOCK_REDSTONE_ORE => (164, 50, 50),
+        BLOCK_DIAMOND_ORE => (70, 220, 220),
+        BLOCK_COBBLESTONE | BLOCK_MOSSY_COBBLESTONE => (105, 105, 105),
+        BLOCK_WOOD => (116, 82, 45),
+        BLOCK_LEAVES => (53, 139, 58),
+        BLOCK_YELLOW_FLOWER => (236, 211, 54),
+        BLOCK_RED_FLOWER => (190, 50, 45),
+        BLOCK_BROWN_MUSHROOM => (110, 74, 47),
+        BLOCK_RED_MUSHROOM => (195, 55, 45),
+        78 => (239, 239, 239),
         _ => (20, 20, 20),
     }
 }
@@ -859,6 +1447,16 @@ impl NoiseGeneratorOctaves {
                 z_scale * amplitude,
                 amplitude,
             );
+            amplitude /= 2.0;
+        }
+        result
+    }
+
+    fn generate_noise_2d(&mut self, x: f64, z: f64) -> f64 {
+        let mut result = 0.0;
+        let mut amplitude = 1.0;
+        for generator in &self.generators {
+            result += generator.generate_noise_2d(x * amplitude, z * amplitude) / amplitude;
             amplitude /= 2.0;
         }
         result
@@ -1014,6 +1612,99 @@ impl NoiseGeneratorPerlin {
                 }
             }
         }
+    }
+
+    fn generate_noise_2d(&self, x: f64, z: f64) -> f64 {
+        self.generate_noise(x, z, 0.0)
+    }
+
+    fn generate_noise(&self, x: f64, y: f64, z: f64) -> f64 {
+        let x_coord = x + self.x_coord;
+        let y_coord = y + self.y_coord;
+        let z_coord = z + self.z_coord;
+        let x_floor = x_coord.floor() as i32;
+        let y_floor = y_coord.floor() as i32;
+        let z_floor = z_coord.floor() as i32;
+        let x_hash = x_floor & 255;
+        let y_hash = y_floor & 255;
+        let z_hash = z_floor & 255;
+        let x_fraction = x_coord - x_floor as f64;
+        let y_fraction = y_coord - y_floor as f64;
+        let z_fraction = z_coord - z_floor as f64;
+        let x_fade = fade(x_fraction);
+        let y_fade = fade(y_fraction);
+        let z_fade = fade(z_fraction);
+        let a = self.permutations[x_hash as usize] + y_hash;
+        let b = self.permutations[a as usize] + z_hash;
+        let c = self.permutations[a as usize + 1] + z_hash;
+        let d = self.permutations[(x_hash + 1) as usize] + y_hash;
+        let e = self.permutations[d as usize] + z_hash;
+        let f = self.permutations[d as usize + 1] + z_hash;
+        let lower = lerp(
+            x_fade,
+            grad(
+                self.permutations[b as usize],
+                x_fraction,
+                y_fraction,
+                z_fraction,
+            ),
+            grad(
+                self.permutations[e as usize],
+                x_fraction - 1.0,
+                y_fraction,
+                z_fraction,
+            ),
+        );
+        let upper = lerp(
+            x_fade,
+            grad(
+                self.permutations[c as usize],
+                x_fraction,
+                y_fraction - 1.0,
+                z_fraction,
+            ),
+            grad(
+                self.permutations[f as usize],
+                x_fraction - 1.0,
+                y_fraction - 1.0,
+                z_fraction,
+            ),
+        );
+        let lower_back = lerp(
+            x_fade,
+            grad(
+                self.permutations[b as usize + 1],
+                x_fraction,
+                y_fraction,
+                z_fraction - 1.0,
+            ),
+            grad(
+                self.permutations[e as usize + 1],
+                x_fraction - 1.0,
+                y_fraction,
+                z_fraction - 1.0,
+            ),
+        );
+        let upper_back = lerp(
+            x_fade,
+            grad(
+                self.permutations[c as usize + 1],
+                x_fraction,
+                y_fraction - 1.0,
+                z_fraction - 1.0,
+            ),
+            grad(
+                self.permutations[f as usize + 1],
+                x_fraction - 1.0,
+                y_fraction - 1.0,
+                z_fraction - 1.0,
+            ),
+        );
+        lerp(
+            z_fade,
+            lerp(y_fade, lower, upper),
+            lerp(y_fade, lower_back, upper_back),
+        )
     }
 }
 

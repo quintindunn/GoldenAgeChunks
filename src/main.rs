@@ -9,7 +9,7 @@ fn main() -> std::io::Result<()> {
     let address = format!("127.0.0.1:{port}");
     let listener = TcpListener::bind(&address)?;
     println!("Minecraft Seed Map running at http://{address}");
-    println!("First milestone: a1.0.4 terrain rendering");
+    println!("a1.0.4 terrain and population rendering");
 
     for stream in listener.incoming() {
         match stream {
@@ -53,7 +53,7 @@ fn handle_connection(stream: &mut TcpStream) -> std::io::Result<()> {
         );
         let diameter = radius * 2;
         let mut generator = A104TerrainGenerator::with_snow_covered(seed, snow_covered);
-        let region = generator.generate_region(
+        let region = generator.generate_populated_region(
             center_x - radius as i32,
             center_z - radius as i32,
             diameter,

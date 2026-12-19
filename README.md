@@ -9,10 +9,12 @@ The current milestone ports the terrain and noise path from the `a1.0.4` branch 
 - a reusable Rust library for deterministic chunk and rectangular range queries;
 - numeric and text seed parsing compatible with Java's old string hash behavior;
 - a local web viewer with seed input, version selection, world-coordinate navigation with automatic chunk translation, panning, zooming, a chunk grid, and height shading;
-- a top-down surface map using the original terrain noise and surface-replacement algorithms;
+- a top-down surface map using the original terrain, cave, and population algorithms;
+- a populated-chunk API covering a1.0.4 ores, dungeons, trees, flowers, mushrooms,
+  liquid springs, and snow placement;
 - an explicit a1.0.4 `snowCovered` setting for the frozen water layer. It defaults to off because the original game stores that world-level flag in `level.dat` rather than deriving it from the seed.
 
-Caves, biomes, structures, slime chunks, monoliths, Far Lands, additional versions, and other overlays are intentionally separate future milestones.
+Biomes, slime chunks, monoliths, Far Lands, additional versions, and other overlays are intentionally separate future milestones.
 
 ## Run locally
 
@@ -51,3 +53,12 @@ if Java 8 is not installed in a standard location. The shared
 `tools/validate/java_runtime.sh` selector lets each future game-version
 validator declare its own required Java major instead of inheriting the system
 default.
+
+To validate the full populated world pipeline, run:
+
+```sh
+bash tools/validate_a104_population.sh /path/to/MinecraftVersions-a1.0.4
+```
+
+That comparison includes the original population ordering and exact block edits
+across chunk borders.
