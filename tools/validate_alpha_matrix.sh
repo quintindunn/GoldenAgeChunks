@@ -5,10 +5,10 @@ set -euo pipefail
 # Each argument is VERSION=/path/to/MinecraftVersions-checkout. The script
 # compares full 16x16x128 block arrays, so the populated pass covers every
 # block-backed overlay: ores, trees, vegetation, dungeons, liquids, clay, and
-# reeds. Historical liquid update differences are ignored by the comparator;
-# every non-fluid block remains strict. Monoliths are checked separately by
-# test_monolith_boundary.sh because they are a terrain anomaly rather than a
-# population block edit.
+# reeds. Historical liquid update differences, including adjacent lava/water
+# reaction blocks, are ignored by the comparator. Other non-fluid blocks remain
+# strict. Monoliths are checked separately by test_monolith_boundary.sh because
+# they are a terrain anomaly rather than a population block edit.
 #
 # Versions whose generator is not implemented in Rust yet are still accepted
 # and reported as reference-only. This keeps the test matrix ahead of the port

@@ -113,7 +113,8 @@ impl PopulationWorld {
         let chunk_z = z >> 4;
         if let Some(index) = self.chunk_index(chunk_x, chunk_z) {
             let blocks = &mut self.chunks[index];
-            blocks[block_index((x & 15) as usize, y as usize, (z & 15) as usize)] = block;
+            let block_index = block_index((x & 15) as usize, y as usize, (z & 15) as usize);
+            blocks[block_index] = block;
         }
     }
 
@@ -159,7 +160,7 @@ impl PopulationWorld {
     pub(crate) fn top_solid_or_liquid_height(&self, x: i32, z: i32) -> i32 {
         for y in (0..128).rev() {
             let block = self.get(x, y, z);
-            if (is_solid_block(block) && block != BLOCK_LEAVES)
+            if is_solid_block(block)
                 || matches!(
                     block,
                     BLOCK_WATER_MOVING | BLOCK_WATER_STILL | BLOCK_LAVA_MOVING
@@ -176,11 +177,9 @@ impl PopulationWorld {
     }
 
     pub(crate) fn can_see_sky(&self, x: i32, y: i32, z: i32) -> bool {
-        // Alpha's height map treats leaves as sky-blocking for placement
-        // checks even though they are non-opaque for most structure tests.
         (y..128).all(|level| {
             let block = self.get(x, level, z);
-            !is_opaque_block(block) && block != BLOCK_LEAVES
+            !is_opaque_block(block)
         })
     }
 }
@@ -669,6 +668,14 @@ pub(crate) fn generate_dungeon(
                                 }
                             }
                             7 => random.next_int(100) == 0,
+                            9 => {
+                                if random.next_int(10) == 0 {
+                                    random.next_int(2);
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
                             _ => false,
                         };
                         if has_item {

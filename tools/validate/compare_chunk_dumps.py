@@ -4,8 +4,9 @@
 Alpha's WorldGenLiquids places a BlockFlowing instance and immediately calls
 its updateTick. The Rust generator intentionally does not simulate the later
 fluid scheduling/propagation yet. In these versions the water/lava fluid IDs
-are 8/9 and 10/11; a mismatch involving one of them is therefore treated as a
-fluid-tick difference rather than a terrain or feature-placement difference.
+are 8/9 and 10/11. Lava can also turn into cobblestone or obsidian when that
+tick sees adjacent water, so those reaction blocks are ignored only when they
+are adjacent to a fluid in either array.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from pathlib import Path
 
 
 FLUID_IDS = {8, 9, 10, 11}
+FLUID_REACTION_IDS = {4, 49}
 
 
 def compare(left_path: Path, right_path: Path) -> tuple[bool, int | None, int | None, int | None]:
@@ -28,8 +30,26 @@ def compare(left_path: Path, right_path: Path) -> tuple[bool, int | None, int | 
             continue
         if left_id in FLUID_IDS or right_id in FLUID_IDS:
             continue
+        if _is_fluid_reaction(offset, left, right) or _is_fluid_reaction(offset, right, left):
+            continue
         return False, offset, left_id, right_id
     return True, None, None, None
+
+
+def _is_fluid_reaction(offset: int, block_data: bytes, other_data: bytes) -> bool:
+    if block_data[offset] not in FLUID_REACTION_IDS:
+        return False
+    x, remainder = divmod(offset, 2048)
+    z, y = divmod(remainder, 128)
+    for dx, dy, dz in ((-1, 0, 0), (1, 0, 0), (0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1)):
+        neighbor_x = x + dx
+        neighbor_y = y + dy
+        neighbor_z = z + dz
+        if 0 <= neighbor_x < 16 and 0 <= neighbor_y < 128 and 0 <= neighbor_z < 16:
+            neighbor = (neighbor_x * 2048) + (neighbor_z * 128) + neighbor_y
+            if block_data[neighbor] in FLUID_IDS or other_data[neighbor] in FLUID_IDS:
+                return True
+    return False
 
 
 def main() -> int:

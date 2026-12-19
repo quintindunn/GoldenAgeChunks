@@ -20,7 +20,16 @@ covers every population-backed feature currently represented by the generator:
 ores, trees, vegetation, dungeons, liquids, clay, and reeds. The comparator
 ignores mismatches involving alpha's water/lava block IDs (8/9 and 10/11),
 because the Rust implementation does not simulate the original scheduled
-fluid update ticks. All other bytes remain strict.
+fluid update ticks. It also ignores cobblestone/obsidian reaction blocks only
+when they touch a fluid in either array. All other bytes remain strict,
+including dungeon blocks.
+
+The matrix also protects two historical placement details that are easy to
+regress while sharing population code between releases: leaves count as the
+top solid block for alpha snow placement, but remain transparent for sky
+visibility checks used by flowers and trees. Those rules are tested through
+the compiled-reference matrix rather than inferred from modern Minecraft
+behavior.
 
 | Reference branch | Rust target | Coverage |
 | --- | --- | --- |

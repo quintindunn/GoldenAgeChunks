@@ -1,15 +1,28 @@
 //! Unit tests for the public generator facade and staged population paths.
 
-use crate::constants::WORLD_HEIGHT;
+use crate::constants::{BLOCK_LEAVES, BLOCK_STONE, WORLD_HEIGHT};
 use crate::features::{chunk_seed, collect_feature_points, surface_from_blocks};
 use crate::noise::JavaRandom;
-use crate::population::PopulationStage;
+use crate::population::{PopulationStage, PopulationWorld};
 use crate::{parse_seed, A104TerrainGenerator, FeatureLayer, MinecraftVersion};
 
 #[test]
 fn java_random_matches_known_value() {
     let mut random = JavaRandom::new(0);
     assert_eq!(random.next(32), -1_155_484_576);
+}
+
+#[test]
+fn alpha_leaves_are_transparent_to_sky_but_count_as_top_solid_blocks() {
+    let mut world = PopulationWorld::new(0, 0, 1, 1);
+    world.insert_chunk(0, 0, vec![0; 16 * 16 * 128]);
+    world.set(2, 70, 2, BLOCK_LEAVES);
+
+    assert_eq!(world.top_solid_or_liquid_height(2, 2), 71);
+    assert!(world.can_see_sky(2, 69, 2));
+
+    world.set(2, 71, 2, BLOCK_STONE);
+    assert!(!world.can_see_sky(2, 69, 2));
 }
 
 #[test]
