@@ -580,7 +580,18 @@ impl A104TerrainGenerator {
         // do not run trees, ores, flowers, dungeons, or springs just to return
         // an empty overlay array. Snow is part of the populated surface pass,
         // so it remains an explicit reason to take the slower path.
-        if layers.is_empty() && !self.snow_covered {
+        let monolith_points = if layers.contains(&FeatureLayer::Monoliths) {
+            self.query_monolith_points(min_chunk_x, min_chunk_z, width_chunks, depth_chunks)
+        } else {
+            Vec::new()
+        };
+        let population_layers = layers
+            .iter()
+            .copied()
+            .filter(|layer| *layer != FeatureLayer::Monoliths)
+            .collect::<Vec<_>>();
+
+        if population_layers.is_empty() && !self.snow_covered {
             return (
                 self.generate_terrain_region(min_chunk_x, min_chunk_z, width_chunks, depth_chunks),
                 FeatureRegion {
@@ -588,12 +599,13 @@ impl A104TerrainGenerator {
                     min_chunk_z,
                     width_chunks,
                     depth_chunks,
-                    points: Vec::new(),
+                    points: monolith_points,
                 },
             );
         }
 
-        let stage = PopulationStage::from_layers(layers).unwrap_or(PopulationStage::Liquids);
+        let stage = PopulationStage::from_layers(&population_layers)
+            .unwrap_or(PopulationStage::Liquids);
         let world = self.generate_populated_world(
             min_chunk_x,
             min_chunk_z,
@@ -617,11 +629,18 @@ impl A104TerrainGenerator {
                     .chunk(chunk_x, chunk_z)
                     .expect("requested terrain chunk exists");
                 cells.extend(surface_from_blocks(chunk_x, chunk_z, blocks).cells);
-                if !layers.is_empty() {
-                    collect_feature_points(chunk_x, chunk_z, blocks, layers, &mut points);
+                if !population_layers.is_empty() {
+                    collect_feature_points(
+                        chunk_x,
+                        chunk_z,
+                        blocks,
+                        &population_layers,
+                        &mut points,
+                    );
                 }
             }
         }
+        points.extend(monolith_points);
         (
             SurfaceRegion {
                 min_chunk_x,
@@ -667,7 +686,7 @@ impl A104TerrainGenerator {
         let mut points = Vec::new();
 
         if !layers.is_empty() {
-            if layers.len() == 1 && layers[0].is_structure() {
+            if layers.len() == 1 && layers[0] == FeatureLayer::Dungeons {
                 points =
                     self.query_dungeon_points(min_chunk_x, min_chunk_z, width_chunks, depth_chunks);
                 return FeatureRegion {
@@ -678,7 +697,28 @@ impl A104TerrainGenerator {
                     points,
                 };
             }
-            let stage = PopulationStage::from_layers(layers).unwrap_or(PopulationStage::Liquids);
+            let monolith_points = if layers.contains(&FeatureLayer::Monoliths) {
+                self.query_monolith_points(min_chunk_x, min_chunk_z, width_chunks, depth_chunks)
+            } else {
+                Vec::new()
+            };
+            let population_layers = layers
+                .iter()
+                .copied()
+                .filter(|layer| *layer != FeatureLayer::Monoliths)
+                .collect::<Vec<_>>();
+            if population_layers.is_empty() {
+                return FeatureRegion {
+                    min_chunk_x,
+                    min_chunk_z,
+                    width_chunks,
+                    depth_chunks,
+                    points: monolith_points,
+                };
+            }
+            points.extend(monolith_points);
+            let stage = PopulationStage::from_layers(&population_layers)
+                .unwrap_or(PopulationStage::Liquids);
             let world = self.generate_populated_world(
                 min_chunk_x,
                 min_chunk_z,
@@ -697,7 +737,13 @@ impl A104TerrainGenerator {
                     let blocks = world
                         .chunk(chunk_x, chunk_z)
                         .expect("requested terrain chunk exists");
-                    collect_feature_points(chunk_x, chunk_z, blocks, layers, &mut points);
+                    collect_feature_points(
+                        chunk_x,
+                        chunk_z,
+                        blocks,
+                        &population_layers,
+                        &mut points,
+                    );
                 }
             }
         }

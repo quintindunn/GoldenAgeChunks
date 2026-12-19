@@ -11,6 +11,7 @@ mod constants;
 mod features;
 mod generator;
 mod noise;
+mod monoliths;
 mod population;
 mod render;
 mod seed;

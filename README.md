@@ -12,18 +12,18 @@ The current milestone ports the terrain and noise path from the `a1.0.4` branch 
 - numeric and text seed parsing compatible with Java's old string hash behavior;
 - a local web viewer with persistent seed input, version selection, world-coordinate navigation with automatic chunk translation, buffered viewport loading, panning, zooming, hover inspection, a chunk grid, and height shading;
 - a top-down surface map using the original terrain, cave, and population algorithms;
-- a populated-chunk API covering a1.0.4–a1.0.13 and a1.0.15 ores, dungeons, trees, flowers,
+- a populated-chunk API covering a1.0.4–a1.0.13 and a1.0.15 ores, dungeons, monoliths, trees, flowers,
   mushrooms, clay deposits, reeds, liquid springs, snow placement, a1.0.6 big
   trees, and cactus;
-- a feature query API for world-space ore, tree, vegetation, dungeon, clay, reed,
-  and liquid points across arbitrary chunk ranges; the web viewer requests only enabled
+- a feature query API for world-space ore, tree, vegetation, dungeon, monolith,
+  clay, reed, and liquid points across arbitrary chunk ranges; the web viewer requests only enabled
   overlay layers and shares the population pass with the surface map;
 - staged population execution that stops at the last requested feature stage
   and advances the RNG without materializing irrelevant minable veins when a
   later requested stage still depends on the original RNG sequence;
 - an explicit a1.0.4 `snowCovered` setting for the frozen water layer. It defaults to off because the original game stores that world-level flag in `level.dat` rather than deriving it from the seed.
 
-Biomes, slime chunks, monoliths, Far Lands, additional versions, and other overlays are intentionally separate future milestones.
+Biomes, slime chunks, Far Lands, additional versions, and other overlays are intentionally separate future milestones.
 
 ## Run locally
 
@@ -59,6 +59,7 @@ planners can be added without mixing algorithms together:
 - `src/features.rs` extracts surfaces and classifies requested overlays.
 - `src/population.rs` contains ores, trees, vegetation, liquids, dungeons, clay,
   and reeds.
+- `src/monoliths.rs` contains the noise-only monolith detector.
 - `src/generator.rs` coordinates the public chunk, region, and feature APIs.
 - `src/terrain.rs` and `src/caves.rs` contain terrain density and cave carving.
 - `src/constants.rs`, `src/seed.rs`, and `src/render.rs` contain shared constants,

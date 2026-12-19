@@ -20,7 +20,8 @@ generation path. a1.0.11 adds ten clay-generation attempts before ores and ten
 reed-generation attempts after vegetation; those passes are available through
 the `Clay` and `Reeds` feature layers. a1.0.15 keeps the same terrain and
 population ordering but increases dungeon attempts from four to eight per
-population origin.
+population origin. Monolith detection is available for these alpha versions
+through a noise-only query and does not generate blocks, caves, or population.
 
 ## Rust API
 
@@ -136,6 +137,7 @@ FeatureLayer::Ores
 FeatureLayer::Trees
 FeatureLayer::Vegetation
 FeatureLayer::Dungeons
+FeatureLayer::Monoliths
 FeatureLayer::Liquids
 FeatureLayer::Clay
 FeatureLayer::Reeds
@@ -156,17 +158,23 @@ pub fn query_features_sampled(
     width_chunks: u32, depth_chunks: u32,
     layers: &[FeatureLayer], chunk_stride: u32,
 ) -> FeatureRegion
+pub fn is_monolith_at(&self, world_x: i32, world_z: i32) -> bool
 ```
 
 `FeaturePoint` uses absolute world block coordinates and includes `y` and the
 original block ID. `query_features` searches the complete requested rectangle.
-`query_features_sampled` decimates non-structure overlays, but dungeons are
-always queried over the complete rectangle so a structure cannot disappear
-because of a visual LOD setting.
+`query_features_sampled` decimates non-structure overlays, but dungeons and
+monoliths are always queried over the complete rectangle so a structure cannot
+disappear because of a visual LOD setting. Monolith points represent the
+four-by-four world-block noise sample that triggered the detector; their `y`
+and `b` fields are `0` because a monolith is a terrain inversion, not a placed
+block.
 
 For a query that needs only dungeons, use `query_features` with
 `&[FeatureLayer::Dungeons]`; it uses the structure-specific path and avoids
-unrelated population work.
+unrelated population work. For monoliths, use
+`&[FeatureLayer::Monoliths]` or `is_monolith_at`; both use only the existing
+10-octave hill noise and 16-octave depth noise.
 
 ## HTTP API
 
@@ -291,6 +299,12 @@ When `layers` is omitted, `/map` requests terrain only. When layers are
 enabled, the endpoint runs only the population stages needed by those layers.
 
 ### `GET /features`
+
+Example exact monolith search around the documented seed-1234 location:
+
+```text
+/features?seed=1234&version=a1.0.4&x=-629&z=-122&radius=1&layers=monoliths
+```
 
 Example exact dungeon search centered on chunk `(0, 0)` across a 64×64 chunk
 square:

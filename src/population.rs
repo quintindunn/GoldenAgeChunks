@@ -20,8 +20,10 @@ pub(crate) enum PopulationStage {
 
 impl PopulationStage {
     pub(crate) fn from_layers(layers: &[crate::types::FeatureLayer]) -> Option<Self> {
-        layers.iter().fold(None, |stage, layer| {
+        let mut stage: Option<Self> = None;
+        for layer in layers {
             let requested = match layer {
+                crate::types::FeatureLayer::Monoliths => continue,
                 crate::types::FeatureLayer::Dungeons => Self::Dungeons,
                 crate::types::FeatureLayer::Clay => Self::Clay,
                 crate::types::FeatureLayer::Ores => Self::Ores,
@@ -30,8 +32,9 @@ impl PopulationStage {
                 crate::types::FeatureLayer::Reeds => Self::Reeds,
                 crate::types::FeatureLayer::Liquids => Self::Liquids,
             };
-            Some(stage.map_or(requested, |current| current.max(requested)))
-        })
+            stage = Some(stage.map_or(requested, |current| current.max(requested)));
+        }
+        stage
     }
 }
 

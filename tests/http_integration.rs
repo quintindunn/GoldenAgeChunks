@@ -48,6 +48,7 @@ fn each_overlay_is_accepted_by_the_sampled_web_path() {
         "trees",
         "vegetation",
         "dungeons",
+        "monoliths",
         "clay",
         "reeds",
         "liquids",
@@ -82,6 +83,19 @@ fn exact_map_path_keeps_overlay_points_and_full_resolution() {
     assert_eq!(json_number(&body, "width"), 32);
     assert!(!body.contains("\"sample_step\""));
     assert!(body.contains("\"features\":["));
+}
+
+#[test]
+fn monolith_overlay_finds_seed_1234_reference_location() {
+    let features = render_features_query(
+        "version=a1.0.4&seed=1234&x=-629&z=-122&radius=1&layers=monoliths",
+    );
+    assert!(features.contains("\"layer\":\"monoliths\""));
+
+    let sampled_map = render_map_query(
+        "version=a1.0.4&seed=1234&x=-629&z=-122&radius=1&layers=monoliths&lod=16&feature_stride=16",
+    );
+    assert!(sampled_map.contains("\"layer\":\"monoliths\""));
 }
 
 #[test]

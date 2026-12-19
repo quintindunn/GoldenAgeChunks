@@ -69,6 +69,7 @@
         <label class="check"><input class="feature-layer" data-layer="trees" type="checkbox"> Trees</label>
         <label class="check"><input class="feature-layer" data-layer="vegetation" type="checkbox"> Flowers &amp; mushrooms</label>
         <label class="check"><input class="feature-layer" data-layer="dungeons" type="checkbox"> Dungeons</label>
+        <label class="check"><input class="feature-layer" data-layer="monoliths" type="checkbox"> Monoliths</label>
         <label class="check"><input class="feature-layer" data-layer="liquids" type="checkbox"> Liquid springs</label>
         <label class="check"><input class="feature-layer" data-layer="clay" type="checkbox"> Clay deposits</label>
         <label class="check"><input class="feature-layer" data-layer="reeds" type="checkbox"> Reeds</label>
@@ -203,6 +204,7 @@
         trees: '#4db66a',
         vegetation: { 37: '#f0d632', 38: '#ed554d', 39: '#a86f49', 40: '#e94d4d' },
         dungeons: '#b98be8',
+        monoliths: '#ff302f',
         liquids: { 8: '#4fa8ed', 10: '#ef7b39' },
         clay: '#a0a8b2',
         reeds: '#5dae43'
@@ -319,6 +321,11 @@
           if (feature.x < bounds.minX || feature.x > bounds.maxX || feature.z < bounds.minZ || feature.z > bounds.maxZ) continue;
           const x = startX + feature.x * zoom;
           const z = startZ + feature.z * zoom;
+          if (feature.layer === 'monoliths') {
+            context.fillStyle = featureColor(feature);
+            context.fillRect(x, z, Math.max(4, zoom * 4), Math.max(4, zoom * 4));
+            continue;
+          }
           const size = Math.max(3, Math.min(8, zoom * 1.25));
           context.fillStyle = featureColor(feature);
           context.strokeStyle = 'rgba(0, 0, 0, .85)';

@@ -106,17 +106,19 @@ pub enum FeatureLayer {
     Trees,
     Vegetation,
     Dungeons,
+    Monoliths,
     Liquids,
     Clay,
     Reeds,
 }
 
 impl FeatureLayer {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Ores,
         Self::Trees,
         Self::Vegetation,
         Self::Dungeons,
+        Self::Monoliths,
         Self::Liquids,
         Self::Clay,
         Self::Reeds,
@@ -128,6 +130,7 @@ impl FeatureLayer {
             Self::Trees => "trees",
             Self::Vegetation => "vegetation",
             Self::Dungeons => "dungeons",
+            Self::Monoliths => "monoliths",
             Self::Liquids => "liquids",
             Self::Clay => "clay",
             Self::Reeds => "reeds",
@@ -140,6 +143,7 @@ impl FeatureLayer {
             "trees" => Some(Self::Trees),
             "vegetation" => Some(Self::Vegetation),
             "dungeons" => Some(Self::Dungeons),
+            "monoliths" => Some(Self::Monoliths),
             "liquids" => Some(Self::Liquids),
             "clay" => Some(Self::Clay),
             "reeds" => Some(Self::Reeds),
@@ -151,7 +155,7 @@ impl FeatureLayer {
     /// Keep this classification centralized so future structure layers cannot
     /// accidentally inherit visual-only decimation.
     pub fn is_structure(self) -> bool {
-        matches!(self, Self::Dungeons)
+        matches!(self, Self::Dungeons | Self::Monoliths)
     }
 }
 

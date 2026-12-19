@@ -276,3 +276,29 @@ fn staged_population_matches_full_generation_for_requested_layers() {
         }
     }
 }
+
+#[test]
+fn seed_1234_has_the_documented_monolith() {
+    let generator = A104TerrainGenerator::new(1234);
+    assert!(generator.is_monolith_at(-10050, -1943));
+}
+
+#[test]
+fn horizontal_monolith_noise_matches_reference_sample() {
+    let generator = A104TerrainGenerator::new(8676641231682978167);
+    let hill_noise = generator
+        .noise_gen6
+        .generate_noise_horizontal_2d(-656.0, 1084.0);
+    assert!((hill_noise - -523.681051).abs() < 1e-6);
+}
+
+#[test]
+fn monolith_feature_queries_return_noise_samples_without_population() {
+    let mut generator = A104TerrainGenerator::new(1234);
+    let region = generator.query_features(-629, -122, 1, 1, &[FeatureLayer::Monoliths]);
+    assert!(region.points.iter().any(|point| {
+        point.layer == FeatureLayer::Monoliths
+            && (point.world_x + 10050).abs() <= 3
+            && (point.world_z + 1943).abs() <= 3
+    }));
+}

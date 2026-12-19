@@ -125,11 +125,24 @@ impl NoiseGeneratorOctaves {
         }
     }
 
-    pub(crate) fn generate_noise_2d(&mut self, x: f64, z: f64) -> f64 {
+    pub(crate) fn generate_noise_2d(&self, x: f64, z: f64) -> f64 {
         let mut result = 0.0;
         let mut amplitude = 1.0;
         for generator in &self.generators {
             result += generator.generate_noise_2d(x * amplitude, z * amplitude) / amplitude;
+            amplitude /= 2.0;
+        }
+        result
+    }
+
+    /// Sample a horizontal 2-D field at y=0. This is the coordinate order
+    /// used by the alpha terrain generator's 2-D noise calls.
+    pub(crate) fn generate_noise_horizontal_2d(&self, x: f64, z: f64) -> f64 {
+        let mut result = 0.0;
+        let mut amplitude = 1.0;
+        for generator in &self.generators {
+            result += generator.generate_noise(x * amplitude, 0.0, z * amplitude)
+                / amplitude;
             amplitude /= 2.0;
         }
         result
