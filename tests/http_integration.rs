@@ -62,6 +62,32 @@ fn each_overlay_is_accepted_by_the_sampled_web_path() {
 }
 
 #[test]
+fn every_supported_version_accepts_every_overlay_layer() {
+    for version in SUPPORTED_VERSIONS {
+        for layer in [
+            "ores",
+            "trees",
+            "vegetation",
+            "dungeons",
+            "monoliths",
+            "liquids",
+            "clay",
+            "reeds",
+        ] {
+            let body = render_features_query(&format!(
+                "version={version}&seed=12345&x=-1&z=-1&radius=1&layers={layer}&feature_stride=1"
+            ));
+            assert!(body.contains("\"features\":["), "{version} / {layer}");
+            assert!(
+                body.contains(&format!("\"layer\":\"{layer}\""))
+                    || body.ends_with("\"features\":[]}"),
+                "{version} / {layer} returned malformed or cross-layer data"
+            );
+        }
+    }
+}
+
+#[test]
 fn dungeon_overlay_is_not_decimated_by_terrain_lod() {
     let sampled =
         render_map_query("seed=12345&x=0&z=0&radius=2&layers=dungeons&lod=4&feature_stride=16");
@@ -87,9 +113,8 @@ fn exact_map_path_keeps_overlay_points_and_full_resolution() {
 
 #[test]
 fn monolith_overlay_finds_seed_1234_reference_location() {
-    let features = render_features_query(
-        "version=a1.0.4&seed=1234&x=-629&z=-122&radius=1&layers=monoliths",
-    );
+    let features =
+        render_features_query("version=a1.0.4&seed=1234&x=-629&z=-122&radius=1&layers=monoliths");
     assert!(features.contains("\"layer\":\"monoliths\""));
 
     let sampled_map = render_map_query(
@@ -100,9 +125,8 @@ fn monolith_overlay_finds_seed_1234_reference_location() {
 
 #[test]
 fn sampled_feature_endpoint_returns_exact_dungeons() {
-    let body = render_features_query(
-        "seed=12345&x=0&z=0&radius=32&layers=dungeons&feature_stride=16",
-    );
+    let body =
+        render_features_query("seed=12345&x=0&z=0&radius=32&layers=dungeons&feature_stride=16");
     assert!(body.contains("\"features\":[{\"layer\":\"dungeons\""));
     assert!(!body.contains("cells_packed"));
 }

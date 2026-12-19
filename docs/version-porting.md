@@ -60,11 +60,13 @@ Classify the version as one of the following:
   differ; or
 - **algorithmically different:** it needs a new generator implementation.
 
-Do not duplicate a generator merely because the version number changed. If the
-terrain/generation sources are unchanged, record that result and move on to
-the next eligible version without adding a version-specific implementation or
-test. Add a compatibility test when a generation-relevant source changes but
-the existing implementation can still be reused.
+Do not duplicate a generator merely because the version number changed. Every
+available branch still gets a row in the alpha compatibility matrix and a
+reference test. If the terrain/generation sources are unchanged, the row must
+point at the already verified Rust implementation and the full chunk test must
+prove that terrain, caves, and all block-backed features remain byte-identical.
+Only add a version-specific implementation when that differential test fails
+or the source introduces a genuinely new generation path.
 
 ## 4. Add compatibility tests first
 
@@ -90,6 +92,26 @@ bash tools/validate_a105.sh /path/to/MinecraftVersions-a1.0.5-reference
 Use a temporary adapter under `tools/validate_<version>/` when the original
 classes need a small Java entry point to dump a chunk. The adapter should only
 read the reference classes and write deterministic bytes to stdout.
+
+For mapping changes across the alpha releases, use the generic adapters under
+[`tools/validate_alpha/`](../tools/validate_alpha/). Run the complete matrix
+with explicit branch-to-checkout mappings, for example:
+
+```sh
+bash tools/validate_alpha_matrix.sh \
+  a1.0.17_03=/tmp/MinecraftVersions-a1.0.17_03 \
+  a1.1.2_01=/tmp/MinecraftVersions-a1.1.2_01 \
+  a1.2.3=/tmp/MinecraftVersions-a1.2.3
+```
+
+The matrix compares full 32,768-byte chunks for both unpopulated and populated
+queries. That means ores, trees, vegetation, dungeons, liquids, clay, and reeds
+are tested as block edits rather than merely checking that an overlay endpoint
+returns JSON. Monoliths are tested separately with
+`tools/test_monolith_boundary.sh`, because they are terrain anomalies and are
+not population blocks. The first available post-removal branch in the current
+reference set is a1.2.3; it is the runtime boundary test for the alpha 1.2.0
+monolith removal.
 
 ## 5. Implement the smallest version boundary
 
