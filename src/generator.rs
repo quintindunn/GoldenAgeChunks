@@ -452,8 +452,8 @@ impl A104TerrainGenerator {
         width_chunks: u32,
         depth_chunks: u32,
     ) -> SurfaceRegion {
-        let width_chunks = width_chunks.clamp(1, 64);
-        let depth_chunks = depth_chunks.clamp(1, 64);
+        let width_chunks = width_chunks.clamp(1, 128);
+        let depth_chunks = depth_chunks.clamp(1, 128);
         let world = self.generate_populated_world(
             min_chunk_x,
             min_chunk_z,
@@ -494,8 +494,8 @@ impl A104TerrainGenerator {
         depth_chunks: u32,
         layers: &[FeatureLayer],
     ) -> (SurfaceRegion, FeatureRegion) {
-        let width_chunks = width_chunks.clamp(1, 64);
-        let depth_chunks = depth_chunks.clamp(1, 64);
+        let width_chunks = width_chunks.clamp(1, 128);
+        let depth_chunks = depth_chunks.clamp(1, 128);
 
         // A plain surface map does not need population at all. In particular,
         // do not run trees, ores, flowers, dungeons, or springs just to return
@@ -583,8 +583,8 @@ impl A104TerrainGenerator {
         depth_chunks: u32,
         layers: &[FeatureLayer],
     ) -> FeatureRegion {
-        let width_chunks = width_chunks.clamp(1, 64);
-        let depth_chunks = depth_chunks.clamp(1, 64);
+        let width_chunks = width_chunks.clamp(1, 128);
+        let depth_chunks = depth_chunks.clamp(1, 128);
         let mut points = Vec::new();
 
         if !layers.is_empty() {
@@ -686,8 +686,8 @@ impl A104TerrainGenerator {
         width_chunks: u32,
         depth_chunks: u32,
     ) -> SurfaceRegion {
-        let width_chunks = width_chunks.clamp(1, 64);
-        let depth_chunks = depth_chunks.clamp(1, 64);
+        let width_chunks = width_chunks.clamp(1, 128);
+        let depth_chunks = depth_chunks.clamp(1, 128);
         let mut cells = Vec::with_capacity(
             width_chunks as usize * depth_chunks as usize * CHUNK_SIZE * CHUNK_SIZE,
         );
@@ -720,8 +720,8 @@ impl A104TerrainGenerator {
         width_chunks: u32,
         depth_chunks: u32,
     ) -> SurfaceRegion {
-        let width_chunks = width_chunks.clamp(1, 64);
-        let depth_chunks = depth_chunks.clamp(1, 64);
+        let width_chunks = width_chunks.clamp(1, 128);
+        let depth_chunks = depth_chunks.clamp(1, 128);
         self.generate_terrain_surface_region(min_chunk_x, min_chunk_z, width_chunks, depth_chunks)
     }
 
@@ -758,8 +758,8 @@ impl A104TerrainGenerator {
         layers: &[FeatureLayer],
         chunk_stride: u32,
     ) -> FeatureRegion {
-        let width_chunks = width_chunks.clamp(1, 64);
-        let depth_chunks = depth_chunks.clamp(1, 64);
+        let width_chunks = width_chunks.clamp(1, 128);
+        let depth_chunks = depth_chunks.clamp(1, 128);
         let chunk_stride = chunk_stride.clamp(1, 64) as i32;
         let mut points = Vec::new();
         if !layers.is_empty() {

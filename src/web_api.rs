@@ -18,7 +18,7 @@ pub fn render_map_query(query: &str) -> String {
         .get("radius")
         .and_then(|value| value.parse::<u32>().ok())
         .unwrap_or(4)
-        .clamp(1, 32);
+        .clamp(1, 64);
     let snow_covered = snow_parameter(&parameters);
     let diameter = radius * 2;
     let layers = requested_feature_layers(&parameters, false);
@@ -80,7 +80,7 @@ pub fn render_features_query(query: &str) -> String {
         .get("radius")
         .and_then(|value| value.parse::<u32>().ok())
         .unwrap_or(4)
-        .clamp(1, 32);
+        .clamp(1, 64);
     let layers = requested_feature_layers(&parameters, true);
     let feature_stride = parameters
         .get("feature_stride")

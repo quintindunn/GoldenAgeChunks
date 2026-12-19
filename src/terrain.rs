@@ -119,8 +119,8 @@ impl A104TerrainGenerator {
         depth_chunks: u32,
         sample_step: u32,
     ) -> SurfaceView {
-        let width_chunks = width_chunks.clamp(1, 64);
-        let depth_chunks = depth_chunks.clamp(1, 64);
+        let width_chunks = width_chunks.clamp(1, 128);
+        let depth_chunks = depth_chunks.clamp(1, 128);
         let sample_step = sample_step.clamp(1, 16);
         let field_spacing = (sample_step / 4).max(1) as usize;
         let width_blocks = width_chunks as usize * CHUNK_SIZE;

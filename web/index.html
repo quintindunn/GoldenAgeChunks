@@ -314,7 +314,7 @@
     function requiredRadius() {
       const halfWidthChunks = canvas.clientWidth / (zoom * 32);
       const halfHeightChunks = canvas.clientHeight / (zoom * 32);
-      return Math.max(1, Math.min(32, Math.ceil(Math.max(halfWidthChunks, halfHeightChunks)) + 3));
+      return Math.max(1, Math.min(64, Math.ceil(Math.max(halfWidthChunks, halfHeightChunks)) + 3));
     }
 
     function regionHasViewportBuffer() {

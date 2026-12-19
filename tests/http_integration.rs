@@ -23,6 +23,16 @@ fn terrain_only_map_returns_sampled_radius_32_surface() {
 }
 
 #[test]
+fn terrain_only_map_supports_a_wide_viewport_radius() {
+    let body = render_map_query("seed=12345&x=0&z=0&radius=55&layers=&lod=16&feature_stride=16");
+    assert_eq!(json_number(&body, "width"), 1760);
+    assert_eq!(json_number(&body, "depth"), 1760);
+    assert_eq!(json_number(&body, "sample_width"), 110);
+    assert_eq!(json_number(&body, "sample_depth"), 110);
+    assert!(body.ends_with("\"features\":[]}"));
+}
+
+#[test]
 fn each_overlay_is_accepted_by_the_sampled_web_path() {
     for layer in ["ores", "trees", "vegetation", "dungeons", "liquids"] {
         let body = render_map_query(&format!(
