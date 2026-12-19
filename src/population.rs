@@ -88,36 +88,43 @@ impl PopulationWorld {
         if !(0..128).contains(&y) {
             return 0;
         }
-        let chunk_x = x.div_euclid(16);
-        let chunk_z = z.div_euclid(16);
+        let chunk_x = x >> 4;
+        let chunk_z = z >> 4;
         let blocks = match self.chunk(chunk_x, chunk_z) {
             Some(blocks) => blocks,
             None => return 0,
         };
-        block_index(
-            x.rem_euclid(16) as usize,
-            y as usize,
-            z.rem_euclid(16) as usize,
-        )
-        .checked_sub(0)
-        .map(|index| blocks[index])
-        .unwrap_or(0)
+        blocks[block_index((x & 15) as usize, y as usize, (z & 15) as usize)]
     }
 
     pub(crate) fn set(&mut self, x: i32, y: i32, z: i32, block: u8) {
         if !(0..128).contains(&y) {
             return;
         }
-        let chunk_x = x.div_euclid(16);
-        let chunk_z = z.div_euclid(16);
+        let chunk_x = x >> 4;
+        let chunk_z = z >> 4;
         if let Some(index) = self.chunk_index(chunk_x, chunk_z) {
             let blocks = &mut self.chunks[index];
-            let index = block_index(
-                x.rem_euclid(16) as usize,
-                y as usize,
-                z.rem_euclid(16) as usize,
-            );
+            blocks[block_index((x & 15) as usize, y as usize, (z & 15) as usize)] = block;
+        }
+    }
+
+    pub(crate) fn replace_if_stone(&mut self, x: i32, y: i32, z: i32, block: u8) -> bool {
+        if !(0..128).contains(&y) {
+            return false;
+        }
+        let chunk_x = x >> 4;
+        let chunk_z = z >> 4;
+        let Some(chunk_index) = self.chunk_index(chunk_x, chunk_z) else {
+            return false;
+        };
+        let blocks = &mut self.chunks[chunk_index];
+        let index = block_index((x & 15) as usize, y as usize, (z & 15) as usize);
+        if blocks[index] == BLOCK_STONE {
             blocks[index] = block;
+            true
+        } else {
+            false
         }
     }
 
@@ -215,10 +222,8 @@ pub(crate) fn generate_minable(
                     let nx = (block_x as f64 + 0.5 - center_x) / (radius_x / 2.0);
                     let ny = (block_y as f64 + 0.5 - center_y) / (radius_y / 2.0);
                     let nz = (block_z as f64 + 0.5 - center_z) / (radius_x / 2.0);
-                    if nx * nx + ny * ny + nz * nz < 1.0
-                        && world.get(block_x, block_y, block_z) == BLOCK_STONE
-                    {
-                        world.set(block_x, block_y, block_z, block);
+                    if nx * nx + ny * ny + nz * nz < 1.0 {
+                        world.replace_if_stone(block_x, block_y, block_z, block);
                     }
                 }
             }
