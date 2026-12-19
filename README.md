@@ -12,7 +12,7 @@ The current milestone ports the terrain and noise path from the `a1.0.4` branch 
 - numeric and text seed parsing compatible with Java's old string hash behavior;
 - a local web viewer with persistent seed input, version selection, world-coordinate navigation with automatic chunk translation, buffered viewport loading, panning, zooming, hover inspection, a chunk grid, and height shading;
 - a top-down surface map using the original terrain, cave, and population algorithms;
-- a populated-chunk API covering a1.0.4–a1.0.6 ores, dungeons, trees, flowers,
+- a populated-chunk API covering a1.0.4–a1.0.6_01 ores, dungeons, trees, flowers,
   mushrooms, liquid springs, snow placement, a1.0.6 big trees, and cactus;
 - a feature query API for world-space ore, tree, vegetation, dungeon, and liquid
   points across arbitrary chunk ranges; the web viewer requests only enabled
@@ -99,12 +99,16 @@ across chunk borders.
 The a1.0.5-2149 and a1.0.5_01 sources have the same `generateTerrain`
 implementation as a1.0.4. The a1.0.6 source also keeps that terrain/cave path,
 but changes population with big-tree selection, cactus placement, and its snow
-lookup. The dedicated validators protect those compatibility boundaries,
-including caves, population, and both snow flag states:
+lookup. The a1.0.6_01 source changes client-side leaf decay and falling-sand
+behavior but does not change generated terrain or population bytes. It is
+therefore exposed as a distinct version while sharing the verified a1.0.6
+generator path. The dedicated validators protect these compatibility
+boundaries, including caves, population, and both snow flag states:
 
 ```sh
 bash tools/validate_a105.sh /path/to/MinecraftVersions-a1.0.5-reference
 bash tools/validate_a106.sh /path/to/MinecraftVersions-a1.0.6
+bash tools/validate_a10601.sh /path/to/MinecraftVersions-a1.0.6_01
 ```
 
 The a1.0.5 and a1.0.6 population passes use the newer top-solid-or-liquid snow
@@ -120,5 +124,5 @@ Run the ten-workload version benchmark with:
 cargo run --release --bin benchmark_versions
 ```
 
-The recorded a1.0.4, a1.0.5-2149, and a1.0.6 results are in
+The recorded a1.0.4, a1.0.5-2149, a1.0.6, and a1.0.6_01 results are in
 [`benchmarks/version-benchmarks.md`](benchmarks/version-benchmarks.md).

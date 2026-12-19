@@ -87,7 +87,10 @@ fn sampled_feature_endpoint_returns_exact_dungeons() {
 
 #[test]
 fn a105_version_is_selectable_and_keeps_verified_terrain_output() {
-    assert_eq!(SUPPORTED_VERSIONS, ["a1.0.4", "a1.0.5", "a1.0.6"]);
+    assert_eq!(
+        SUPPORTED_VERSIONS,
+        ["a1.0.4", "a1.0.5", "a1.0.6", "a1.0.6_01"]
+    );
     let a104 = render_map_query(
         "version=a1.0.4&seed=12345&x=0&z=0&radius=2&layers=&lod=4&feature_stride=4",
     );
@@ -125,4 +128,30 @@ fn a106_version_is_selectable_for_population_queries() {
         "version=a1.0.6&seed=12345&x=0&z=0&radius=2&layers=trees,vegetation&feature_stride=1",
     );
     assert!(body.contains("\"features\":["));
+}
+
+#[test]
+fn a10601_version_is_selectable_and_keeps_a106_generation() {
+    assert_eq!(
+        SUPPORTED_VERSIONS,
+        ["a1.0.4", "a1.0.5", "a1.0.6", "a1.0.6_01"]
+    );
+    let a106 = render_map_query(
+        "version=a1.0.6&seed=12345&x=0&z=0&radius=2&layers=&lod=4&feature_stride=4",
+    );
+    let a10601 = render_map_query(
+        "version=a1.0.6_01&seed=12345&x=0&z=0&radius=2&layers=&lod=4&feature_stride=4",
+    );
+    assert_eq!(a10601, a106);
+}
+
+#[test]
+fn a10601_population_matches_a106() {
+    let a106 = render_features_query(
+        "version=a1.0.6&seed=12345&x=0&z=0&radius=8&layers=trees,vegetation&feature_stride=1",
+    );
+    let a10601 = render_features_query(
+        "version=a1.0.6_01&seed=12345&x=0&z=0&radius=8&layers=trees,vegetation&feature_stride=1",
+    );
+    assert_eq!(a10601, a106);
 }
