@@ -165,3 +165,21 @@ reference comparison found no terrain, cave, or population changes.
 | a1.0.10 | `dungeon_query_radius32` | 2 | 697.002 | 794.968 | 745.985 | 794.968 | `11058528227191926387` |
 | a1.0.10 | `ore_tree_query_8x8` | 3 | 77.559 | 82.877 | 82.471 | 86.978 | `7239204532918785488` |
 | a1.0.10 | `populated_region_dungeons_trees` | 2 | 82.147 | 92.095 | 87.121 | 92.095 | `12164415973868777712` |
+
+The following a1.0.11 measurements were recorded with the same command and
+workloads on 2026-12-19. Its terrain and cave checksums remain identical to
+a1.0.10; the populated checksums diverge because a1.0.11 adds clay and reed
+population passes.
+
+| Version | Case | Iterations | Min (ms) | Median (ms) | Mean (ms) | Max (ms) | Checksum |
+|---|---|---:|---:|---:|---:|---:|---:|
+| a1.0.11 | `terrain_chunk_origin` | 12 | 1.070 | 1.291 | 1.389 | 1.985 | `3454659807738996970` |
+| a1.0.11 | `terrain_chunk_negative_far` | 12 | 1.175 | 1.413 | 1.456 | 2.118 | `10606639463681622210` |
+| a1.0.11 | `terrain_region_4x4_exact` | 6 | 10.562 | 11.285 | 11.053 | 11.447 | `17275614274961202134` |
+| a1.0.11 | `cave_chunk_origin` | 6 | 1.120 | 1.339 | 1.278 | 1.407 | `3435006966198772912` |
+| a1.0.11 | `terrain_view_radius32_lod16` | 4 | 118.848 | 139.052 | 132.142 | 142.287 | `11024024572366657417` |
+| a1.0.11 | `terrain_view_radius32_lod4` | 4 | 1835.490 | 1911.620 | 1908.109 | 1997.057 | `5776497523564180438` |
+| a1.0.11 | `populated_chunk_all_stages` | 3 | 9.327 | 9.598 | 10.176 | 11.602 | `17747618052574352136` |
+| a1.0.11 | `dungeon_query_radius32` | 2 | 750.968 | 842.888 | 796.928 | 842.888 | `11058528227191926387` |
+| a1.0.11 | `ore_tree_query_8x8` | 3 | 82.972 | 87.916 | 86.692 | 89.187 | `8992717877670345924` |
+| a1.0.11 | `populated_region_dungeons_trees` | 2 | 84.102 | 86.146 | 85.124 | 86.146 | `2711112124613079402` |

@@ -44,6 +44,8 @@ pub(crate) fn collect_feature_points(
     let wants_vegetation = layers.contains(&FeatureLayer::Vegetation);
     let wants_dungeons = layers.contains(&FeatureLayer::Dungeons);
     let wants_liquids = layers.contains(&FeatureLayer::Liquids);
+    let wants_clay = layers.contains(&FeatureLayer::Clay);
+    let wants_reeds = layers.contains(&FeatureLayer::Reeds);
 
     for local_z in 0..CHUNK_SIZE {
         for local_x in 0..CHUNK_SIZE {
@@ -62,6 +64,10 @@ pub(crate) fn collect_feature_points(
                     Some(FeatureLayer::Dungeons)
                 } else if wants_liquids && is_spring_liquid(block_id) {
                     Some(FeatureLayer::Liquids)
+                } else if wants_clay && block_id == BLOCK_CLAY {
+                    Some(FeatureLayer::Clay)
+                } else if wants_reeds && block_id == BLOCK_REED {
+                    Some(FeatureLayer::Reeds)
                 } else {
                     None
                 };

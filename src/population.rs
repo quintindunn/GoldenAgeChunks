@@ -1,4 +1,5 @@
-//! a1.0.4 population primitives: ores, trees, vegetation, liquids, and dungeons.
+//! Early-alpha population primitives: ores, trees, vegetation, liquids,
+//! dungeons, clay, and reeds.
 
 use crate::constants::*;
 use crate::features::block_index;
@@ -9,9 +10,11 @@ use crate::noise::{cos_table, sin_table, JavaRandom};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum PopulationStage {
     Dungeons,
+    Clay,
     Ores,
     Trees,
     Vegetation,
+    Reeds,
     Liquids,
 }
 
@@ -20,9 +23,11 @@ impl PopulationStage {
         layers.iter().fold(None, |stage, layer| {
             let requested = match layer {
                 crate::types::FeatureLayer::Dungeons => Self::Dungeons,
+                crate::types::FeatureLayer::Clay => Self::Clay,
                 crate::types::FeatureLayer::Ores => Self::Ores,
                 crate::types::FeatureLayer::Trees => Self::Trees,
                 crate::types::FeatureLayer::Vegetation => Self::Vegetation,
+                crate::types::FeatureLayer::Reeds => Self::Reeds,
                 crate::types::FeatureLayer::Liquids => Self::Liquids,
             };
             Some(stage.map_or(requested, |current| current.max(requested)))
@@ -110,6 +115,17 @@ impl PopulationWorld {
     }
 
     pub(crate) fn replace_if_stone(&mut self, x: i32, y: i32, z: i32, block: u8) -> bool {
+        self.replace_if_block(x, y, z, BLOCK_STONE, block)
+    }
+
+    pub(crate) fn replace_if_block(
+        &mut self,
+        x: i32,
+        y: i32,
+        z: i32,
+        expected: u8,
+        replacement: u8,
+    ) -> bool {
         if !(0..128).contains(&y) {
             return false;
         }
@@ -120,8 +136,8 @@ impl PopulationWorld {
         };
         let blocks = &mut self.chunks[chunk_index];
         let index = block_index((x & 15) as usize, y as usize, (z & 15) as usize);
-        if blocks[index] == BLOCK_STONE {
-            blocks[index] = block;
+        if blocks[index] == expected {
+            blocks[index] = replacement;
             true
         } else {
             false
@@ -175,6 +191,7 @@ fn is_solid_block(block: u8) -> bool {
             | BLOCK_BROWN_MUSHROOM
             | BLOCK_RED_MUSHROOM
             | BLOCK_CACTUS
+            | BLOCK_REED
             | 50
             | 51
             | 55
@@ -247,6 +264,75 @@ pub(crate) fn generate_minable(
     }
 }
 
+pub(crate) fn generate_clay(
+    world: &mut PopulationWorld,
+    random: &mut JavaRandom,
+    x: i32,
+    y: i32,
+    z: i32,
+    count: i32,
+) {
+    if !is_water(world.get(x, y, z)) {
+        return;
+    }
+    let angle = random.next_float() * std::f32::consts::PI;
+    let sin = sin_table(angle);
+    let cos = cos_table(angle);
+    let x0 = (x + 8) as f32 + sin * count as f32 / 8.0;
+    let x1 = (x + 8) as f32 - sin * count as f32 / 8.0;
+    let z0 = (z + 8) as f32 + cos * count as f32 / 8.0;
+    let z1 = (z + 8) as f32 - cos * count as f32 / 8.0;
+    let y0 = (y + random.next_int(3) + 2) as f64;
+    let y1 = (y + random.next_int(3) + 2) as f64;
+    for step in 0..=count {
+        let t = step as f64 / count as f64;
+        let center_x = x0 as f64 + (x1 as f64 - x0 as f64) * t;
+        let center_y = y0 + (y1 - y0) * t;
+        let center_z = z0 as f64 + (z1 as f64 - z0 as f64) * t;
+        let random_radius = random.next_double() * count as f64 / 16.0;
+        let radius_x = (sin_table(step as f32 * std::f32::consts::PI / count as f32) + 1.0)
+            as f64
+            * random_radius
+            + 1.0;
+        let radius_y = radius_x;
+        let min_x = (center_x - radius_x / 2.0) as i32;
+        let max_x = (center_x + radius_x / 2.0) as i32;
+        let min_y = (center_y - radius_y / 2.0) as i32;
+        let max_y = (center_y + radius_y / 2.0) as i32;
+        let min_z = (center_z - radius_x / 2.0) as i32;
+        let max_z = (center_z + radius_x / 2.0) as i32;
+        for block_x in min_x..=max_x {
+            for block_y in min_y..=max_y {
+                for block_z in min_z..=max_z {
+                    let nx = (block_x as f64 + 0.5 - center_x) / (radius_x / 2.0);
+                    let ny = (block_y as f64 + 0.5 - center_y) / (radius_y / 2.0);
+                    let nz = (block_z as f64 + 0.5 - center_z) / (radius_x / 2.0);
+                    if nx * nx + ny * ny + nz * nz < 1.0 {
+                        world.replace_if_block(
+                            block_x,
+                            block_y,
+                            block_z,
+                            BLOCK_SAND,
+                            BLOCK_CLAY,
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn skip_clay(world: &PopulationWorld, random: &mut JavaRandom, x: i32, y: i32, z: i32) {
+    if is_water(world.get(x, y, z)) {
+        random.next_float();
+        random.next_int(3);
+        random.next_int(3);
+        for _ in 0..=32 {
+            random.next_double();
+        }
+    }
+}
+
 /// Advance the exact RNG sequence used by a minable vein without touching a
 /// world. This is used when a query needs a later population stage but does
 /// not need ore/dirt/gravel blocks materialized.
@@ -257,6 +343,72 @@ pub(crate) fn skip_minable(random: &mut JavaRandom, count: i32) {
     for _ in 0..=count {
         random.next_double();
     }
+}
+
+pub(crate) fn generate_reeds(
+    world: &mut PopulationWorld,
+    random: &mut JavaRandom,
+    x: i32,
+    y: i32,
+    z: i32,
+) {
+    for _ in 0..20 {
+        let px = x + random.next_int(4) - random.next_int(4);
+        let pz = z + random.next_int(4) - random.next_int(4);
+        if !can_attempt_reed(world, px, y, pz) {
+            continue;
+        }
+        let height_bound = random.next_int(3) + 1;
+        let height = 2 + random.next_int(height_bound);
+        for offset in 0..height {
+            let block_y = y + offset;
+            if can_reed_stay(world, px, block_y, pz) {
+                world.set(px, block_y, pz, BLOCK_REED);
+            }
+        }
+    }
+}
+
+pub(crate) fn skip_reeds(world: &PopulationWorld, random: &mut JavaRandom, x: i32, y: i32, z: i32) {
+    for _ in 0..20 {
+        let px = x + random.next_int(4) - random.next_int(4);
+        let pz = z + random.next_int(4) - random.next_int(4);
+        if can_attempt_reed(world, px, y, pz) {
+            random.next_int(3);
+            let height_bound = random.next_int(3) + 1;
+            random.next_int(height_bound);
+        }
+    }
+}
+
+fn can_attempt_reed(world: &PopulationWorld, x: i32, y: i32, z: i32) -> bool {
+    world.get(x, y, z) == BLOCK_AIR
+        && [
+            world.get(x - 1, y - 1, z),
+            world.get(x + 1, y - 1, z),
+            world.get(x, y - 1, z - 1),
+            world.get(x, y - 1, z + 1),
+        ]
+        .into_iter()
+        .any(is_water)
+}
+
+fn can_reed_stay(world: &PopulationWorld, x: i32, y: i32, z: i32) -> bool {
+    let below = world.get(x, y - 1, z);
+    below == BLOCK_REED
+        || ((below == BLOCK_GRASS || below == BLOCK_DIRT)
+            && [
+                world.get(x - 1, y - 1, z),
+                world.get(x + 1, y - 1, z),
+                world.get(x, y - 1, z - 1),
+                world.get(x, y - 1, z + 1),
+            ]
+            .into_iter()
+            .any(is_water))
+}
+
+fn is_water(block: u8) -> bool {
+    matches!(block, BLOCK_WATER_MOVING | BLOCK_WATER_STILL)
 }
 
 pub(crate) fn generate_liquid(
