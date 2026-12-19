@@ -278,6 +278,50 @@ fn staged_population_matches_full_generation_for_requested_layers() {
 }
 
 #[test]
+fn every_supported_version_exercises_every_feature_layer() {
+    let versions = [
+        MinecraftVersion::A104,
+        MinecraftVersion::A105,
+        MinecraftVersion::A106,
+        MinecraftVersion::A10601,
+        MinecraftVersion::A10603,
+        MinecraftVersion::A107,
+        MinecraftVersion::A10801,
+        MinecraftVersion::A109,
+        MinecraftVersion::A1010,
+        MinecraftVersion::A1011,
+        MinecraftVersion::A1012,
+        MinecraftVersion::A1013,
+        MinecraftVersion::A1015,
+        MinecraftVersion::A1017_02,
+    ];
+
+    for version in versions {
+        for layer in FeatureLayer::ALL {
+            let mut queried = A104TerrainGenerator::with_version(12345, version, false);
+            let actual = queried.query_features(-1, -1, 2, 2, &[layer]);
+
+            let mut combined = A104TerrainGenerator::with_version(12345, version, false);
+            let expected = combined
+                .generate_populated_region_with_features(-1, -1, 2, 2, &[layer])
+                .1;
+
+            assert_eq!(
+                actual.points,
+                expected.points,
+                "feature layer {layer:?} diverged for {}",
+                version.as_str()
+            );
+            assert!(
+                actual.points.iter().all(|point| point.layer == layer),
+                "feature query returned another layer for {} / {layer:?}",
+                version.as_str()
+            );
+        }
+    }
+}
+
+#[test]
 fn seed_1234_has_the_documented_monolith() {
     let generator = A104TerrainGenerator::new(1234);
     assert!(generator.is_monolith_at(-10050, -1943));
