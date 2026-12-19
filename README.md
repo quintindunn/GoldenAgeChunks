@@ -12,7 +12,7 @@ The current milestone ports the terrain and noise path from the `a1.0.4` branch 
 - numeric and text seed parsing compatible with Java's old string hash behavior;
 - a local web viewer with persistent seed input, version selection, world-coordinate navigation with automatic chunk translation, buffered viewport loading, panning, zooming, hover inspection, a chunk grid, and height shading;
 - a top-down surface map using the original terrain, cave, and population algorithms;
-- a populated-chunk API covering a1.0.4–a1.0.7 ores, dungeons, trees, flowers,
+- a populated-chunk API covering a1.0.4–a1.0.8_01 ores, dungeons, trees, flowers,
   mushrooms, liquid springs, snow placement, a1.0.6 big trees, and cactus;
 - a feature query API for world-space ore, tree, vegetation, dungeon, and liquid
   points across arbitrary chunk ranges; the web viewer requests only enabled
@@ -105,7 +105,9 @@ therefore exposed as a distinct version while sharing the verified a1.0.6
 generator path. The a1.0.6_03 source only adjusts client-side leaf decay
 bookkeeping and also shares that generation path. The a1.0.7 source changes
 client/network and world APIs but leaves terrain and population generation
-unchanged, so it shares the same path. The dedicated validators protect these compatibility
+unchanged, so it shares the same path. The a1.0.8_01 source adds client/entity
+code but leaves terrain and population generation unchanged, so it shares that
+same path. The dedicated validators protect these compatibility
 boundaries, including caves, population, and both snow flag states:
 
 ```sh
@@ -114,6 +116,7 @@ bash tools/validate_a106.sh /path/to/MinecraftVersions-a1.0.6
 bash tools/validate_a10601.sh /path/to/MinecraftVersions-a1.0.6_01
 bash tools/validate_a10603.sh /path/to/MinecraftVersions-a1.0.6_03
 bash tools/validate_a107.sh /path/to/MinecraftVersions-a1.0.7
+bash tools/validate_a10801.sh /path/to/MinecraftVersions-a1.0.8_01
 ```
 
 The a1.0.5 and a1.0.6 population passes use the newer top-solid-or-liquid snow
@@ -129,5 +132,5 @@ Run the ten-workload version benchmark with:
 cargo run --release --bin benchmark_versions
 ```
 
-The recorded a1.0.4, a1.0.5-2149, a1.0.6, a1.0.6_01, a1.0.6_03, and a1.0.7 results are in
+The recorded a1.0.4, a1.0.5-2149, a1.0.6, a1.0.6_01, a1.0.6_03, a1.0.7, and a1.0.8_01 results are in
 [`benchmarks/version-benchmarks.md`](benchmarks/version-benchmarks.md).
