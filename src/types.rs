@@ -2,6 +2,24 @@
 
 use crate::constants::CHUNK_SIZE;
 
+/// A supported Minecraft world-generation version.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MinecraftVersion {
+    A104,
+    A105,
+    A106,
+}
+
+impl MinecraftVersion {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::A104 => "a1.0.4",
+            Self::A105 => "a1.0.5",
+            Self::A106 => "a1.0.6",
+        }
+    }
+}
+
 /// A single top-down map cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SurfaceCell {

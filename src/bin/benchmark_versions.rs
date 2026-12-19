@@ -1,4 +1,4 @@
-use seedmap::{A104TerrainGenerator, FeatureLayer};
+use seedmap::{A104TerrainGenerator, FeatureLayer, MinecraftVersion};
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 
@@ -24,7 +24,7 @@ struct BenchmarkResult {
 
 fn main() {
     let cases = benchmark_cases();
-    let versions = ["a1.0.4", "a1.0.5-2149"];
+    let versions = ["a1.0.4", "a1.0.5-2149", "a1.0.6"];
     let mut results = Vec::with_capacity(cases.len() * versions.len());
 
     for version in versions {
@@ -155,10 +155,11 @@ fn benchmark_cases() -> Vec<BenchmarkCase> {
 
 fn generator_for(version: &str, seed: i64) -> A104TerrainGenerator {
     match version {
-        // a1.0.5-2149 has the same terrain implementation as a1.0.4. Keeping
-        // this dispatch explicit makes that fact visible in benchmark output
-        // and gives the next version a stable slot for its own implementation.
-        "a1.0.4" | "a1.0.5-2149" => A104TerrainGenerator::new(seed),
+        "a1.0.4" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A104, false),
+        "a1.0.5-2149" => {
+            A104TerrainGenerator::with_version(seed, MinecraftVersion::A105, false)
+        }
+        "a1.0.6" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A106, false),
         _ => panic!("unsupported benchmark version: {version}"),
     }
 }

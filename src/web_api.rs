@@ -1,9 +1,9 @@
 //! The JSON map endpoints shared by the small HTTP server and integration tests.
 
-use crate::{parse_seed, A104TerrainGenerator, FeatureLayer};
+use crate::{parse_seed, A104TerrainGenerator, FeatureLayer, MinecraftVersion};
 use std::collections::HashMap;
 
-pub const SUPPORTED_VERSIONS: [&str; 2] = ["a1.0.4", "a1.0.5"];
+pub const SUPPORTED_VERSIONS: [&str; 3] = ["a1.0.4", "a1.0.5", "a1.0.6"];
 
 pub fn render_map_query(query: &str) -> String {
     let parameters = query_parameters(query);
@@ -118,15 +118,28 @@ fn requested_version(parameters: &HashMap<String, String>) -> &'static str {
     match parameters.get("version").map(String::as_str) {
         Some("a1.0.5") | Some("a1.0.5-2149") => SUPPORTED_VERSIONS[1],
         Some("a1.0.4") => SUPPORTED_VERSIONS[0],
+        Some("a1.0.6") => SUPPORTED_VERSIONS[2],
         _ => SUPPORTED_VERSIONS[0],
     }
 }
 
 fn generator_for_version(version: &str, seed: i64, snow_covered: bool) -> A104TerrainGenerator {
     match version {
-        // a1.0.5-2149 has the same terrain implementation as a1.0.4. Its
-        // population-specific snow change will get its own generator mode.
-        "a1.0.4" | "a1.0.5" => A104TerrainGenerator::with_snow_covered(seed, snow_covered),
+        "a1.0.4" => A104TerrainGenerator::with_version(
+            seed,
+            MinecraftVersion::A104,
+            snow_covered,
+        ),
+        "a1.0.5" => A104TerrainGenerator::with_version(
+            seed,
+            MinecraftVersion::A105,
+            snow_covered,
+        ),
+        "a1.0.6" => A104TerrainGenerator::with_version(
+            seed,
+            MinecraftVersion::A106,
+            snow_covered,
+        ),
         _ => unreachable!("version was normalized before generator creation"),
     }
 }
