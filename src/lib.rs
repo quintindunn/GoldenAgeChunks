@@ -69,6 +69,111 @@ pub struct ChunkBlocks {
     pub blocks: Vec<u8>,
 }
 
+/// A population feature layer that can be queried independently of the
+/// rendered surface.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FeatureLayer {
+    Ores,
+    Trees,
+    Vegetation,
+    Dungeons,
+    Liquids,
+}
+
+impl FeatureLayer {
+    pub const ALL: [Self; 5] = [
+        Self::Ores,
+        Self::Trees,
+        Self::Vegetation,
+        Self::Dungeons,
+        Self::Liquids,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ores => "ores",
+            Self::Trees => "trees",
+            Self::Vegetation => "vegetation",
+            Self::Dungeons => "dungeons",
+            Self::Liquids => "liquids",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "ores" => Some(Self::Ores),
+            "trees" => Some(Self::Trees),
+            "vegetation" => Some(Self::Vegetation),
+            "dungeons" => Some(Self::Dungeons),
+            "liquids" => Some(Self::Liquids),
+            _ => None,
+        }
+    }
+}
+
+/// One world-space result returned by a feature query.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FeaturePoint {
+    pub layer: FeatureLayer,
+    pub world_x: i32,
+    pub world_y: u8,
+    pub world_z: i32,
+    pub block_id: u8,
+}
+
+/// Feature points found in a rectangular chunk range.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FeatureRegion {
+    pub min_chunk_x: i32,
+    pub min_chunk_z: i32,
+    pub width_chunks: u32,
+    pub depth_chunks: u32,
+    pub points: Vec<FeaturePoint>,
+}
+
+impl FeatureRegion {
+    pub fn width_blocks(&self) -> u32 {
+        self.width_chunks * CHUNK_SIZE as u32
+    }
+
+    pub fn depth_blocks(&self) -> u32 {
+        self.depth_chunks * CHUNK_SIZE as u32
+    }
+
+    pub fn to_json(&self) -> String {
+        let mut output = String::with_capacity(self.points.len() * 55 + 100);
+        output.push_str("{\"min_x\":");
+        output.push_str(&self.min_chunk_x.to_string());
+        output.push_str(",\"min_z\":");
+        output.push_str(&self.min_chunk_z.to_string());
+        output.push_str(",\"width\":");
+        output.push_str(&self.width_blocks().to_string());
+        output.push_str(",\"depth\":");
+        output.push_str(&self.depth_blocks().to_string());
+        output.push_str(",\"features\":[");
+
+        for (index, point) in self.points.iter().enumerate() {
+            if index != 0 {
+                output.push(',');
+            }
+            output.push_str("{\"layer\":\"");
+            output.push_str(point.layer.as_str());
+            output.push_str("\",\"x\":");
+            output.push_str(&point.world_x.to_string());
+            output.push_str(",\"y\":");
+            output.push_str(&point.world_y.to_string());
+            output.push_str(",\"z\":");
+            output.push_str(&point.world_z.to_string());
+            output.push_str(",\"b\":");
+            output.push_str(&point.block_id.to_string());
+            output.push('}');
+        }
+
+        output.push_str("]}");
+        output
+    }
+}
+
 /// A rectangular chunk-range query result.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SurfaceRegion {
@@ -390,6 +495,52 @@ impl A104TerrainGenerator {
             width_chunks,
             depth_chunks,
             cells,
+        }
+    }
+
+    /// Query one chunk for selected population features.
+    pub fn query_chunk_features(
+        &mut self,
+        chunk_x: i32,
+        chunk_z: i32,
+        layers: &[FeatureLayer],
+    ) -> FeatureRegion {
+        self.query_features(chunk_x, chunk_z, 1, 1, layers)
+    }
+
+    /// Query any rectangular chunk range for selected population features.
+    /// The returned points use absolute world block coordinates and include
+    /// their generation height, so callers can inspect or render them without
+    /// knowing the chunk layout.
+    pub fn query_features(
+        &mut self,
+        min_chunk_x: i32,
+        min_chunk_z: i32,
+        width_chunks: u32,
+        depth_chunks: u32,
+        layers: &[FeatureLayer],
+    ) -> FeatureRegion {
+        let width_chunks = width_chunks.clamp(1, 64);
+        let depth_chunks = depth_chunks.clamp(1, 64);
+        let mut points = Vec::new();
+
+        if !layers.is_empty() {
+            for chunk_z in 0..depth_chunks {
+                for chunk_x in 0..width_chunks {
+                    let chunk_x = min_chunk_x + chunk_x as i32;
+                    let chunk_z = min_chunk_z + chunk_z as i32;
+                    let chunk = self.generate_populated_chunk(chunk_x, chunk_z);
+                    collect_feature_points(chunk_x, chunk_z, &chunk.blocks, layers, &mut points);
+                }
+            }
+        }
+
+        FeatureRegion {
+            min_chunk_x,
+            min_chunk_z,
+            width_chunks,
+            depth_chunks,
+            points,
         }
     }
 
@@ -982,6 +1133,83 @@ fn surface_from_blocks(chunk_x: i32, chunk_z: i32, blocks: &[u8]) -> ChunkSurfac
         chunk_z,
         cells,
     }
+}
+
+fn collect_feature_points(
+    chunk_x: i32,
+    chunk_z: i32,
+    blocks: &[u8],
+    layers: &[FeatureLayer],
+    points: &mut Vec<FeaturePoint>,
+) {
+    let wants_ores = layers.contains(&FeatureLayer::Ores);
+    let wants_trees = layers.contains(&FeatureLayer::Trees);
+    let wants_vegetation = layers.contains(&FeatureLayer::Vegetation);
+    let wants_dungeons = layers.contains(&FeatureLayer::Dungeons);
+    let wants_liquids = layers.contains(&FeatureLayer::Liquids);
+
+    for local_z in 0..CHUNK_SIZE {
+        for local_x in 0..CHUNK_SIZE {
+            for y in 0..WORLD_HEIGHT {
+                let block_id = blocks[block_index(local_x, y, local_z)];
+                let layer = if wants_ores && is_ore(block_id) {
+                    Some(FeatureLayer::Ores)
+                } else if wants_trees
+                    && block_id == BLOCK_WOOD
+                    && is_tree_trunk_base(blocks, local_x, y, local_z)
+                {
+                    Some(FeatureLayer::Trees)
+                } else if wants_vegetation && is_vegetation(block_id) {
+                    Some(FeatureLayer::Vegetation)
+                } else if wants_dungeons && block_id == BLOCK_MOB_SPAWNER {
+                    Some(FeatureLayer::Dungeons)
+                } else if wants_liquids && is_spring_liquid(block_id) {
+                    Some(FeatureLayer::Liquids)
+                } else {
+                    None
+                };
+
+                if let Some(layer) = layer {
+                    points.push(FeaturePoint {
+                        layer,
+                        world_x: chunk_x * CHUNK_SIZE as i32 + local_x as i32,
+                        world_y: y as u8,
+                        world_z: chunk_z * CHUNK_SIZE as i32 + local_z as i32,
+                        block_id,
+                    });
+                }
+            }
+        }
+    }
+}
+
+fn is_ore(block_id: u8) -> bool {
+    matches!(
+        block_id,
+        BLOCK_COAL_ORE | BLOCK_IRON_ORE | BLOCK_GOLD_ORE | BLOCK_REDSTONE_ORE | BLOCK_DIAMOND_ORE
+    )
+}
+
+fn is_vegetation(block_id: u8) -> bool {
+    matches!(
+        block_id,
+        BLOCK_YELLOW_FLOWER | BLOCK_RED_FLOWER | BLOCK_BROWN_MUSHROOM | BLOCK_RED_MUSHROOM
+    )
+}
+
+fn is_spring_liquid(block_id: u8) -> bool {
+    matches!(block_id, BLOCK_WATER_MOVING | BLOCK_LAVA_MOVING)
+}
+
+fn is_tree_trunk_base(blocks: &[u8], x: usize, y: usize, z: usize) -> bool {
+    if y == 0 {
+        return false;
+    }
+    let below = blocks[block_index(x, y - 1, z)];
+    if matches!(below, BLOCK_WOOD | BLOCK_LEAVES) {
+        return false;
+    }
+    y + 1 < WORLD_HEIGHT && matches!(blocks[block_index(x, y + 1, z)], BLOCK_WOOD | BLOCK_LEAVES)
 }
 
 fn block_index(x: usize, y: usize, z: usize) -> usize {
@@ -1843,5 +2071,31 @@ mod tests {
         assert_eq!(region.cells.len(), 2 * 3 * 16 * 16);
         assert_eq!(region.cells[0].world_x, -16);
         assert_eq!(region.cells[0].world_z, -32);
+    }
+
+    #[test]
+    fn feature_query_returns_world_space_points() {
+        assert_eq!(FeatureLayer::parse("ores"), Some(FeatureLayer::Ores));
+        assert_eq!(FeatureLayer::parse("unknown"), None);
+
+        let mut generator = A104TerrainGenerator::new(12345);
+        let region = generator.query_features(-1, -1, 2, 2, &FeatureLayer::ALL);
+        assert!(!region.points.is_empty());
+        assert!(region
+            .points
+            .iter()
+            .all(|point| (-16..32).contains(&point.world_x)
+                && (-16..32).contains(&point.world_z)
+                && point.world_y < WORLD_HEIGHT as u8));
+        assert!(region.to_json().contains("\"features\":["));
+    }
+
+    #[test]
+    fn empty_feature_query_does_not_generate_chunks() {
+        let mut generator = A104TerrainGenerator::new(0);
+        let region = generator.query_chunk_features(7, -3, &[]);
+        assert!(region.points.is_empty());
+        assert_eq!(region.width_blocks(), 16);
+        assert_eq!(region.depth_blocks(), 16);
     }
 }
