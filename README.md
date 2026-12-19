@@ -31,3 +31,19 @@ cargo test
 ```
 
 The generation API is in `src/lib.rs` and intentionally uses chunk coordinates; the local viewer is a thin presentation layer that translates user-entered world block coordinates before querying it.
+
+## Differential validation
+
+The full block array can be compared byte-for-byte with the original a1.0.4
+generator when the local reference checkout is available. This validates both
+terrain noise and surface replacement, including negative chunk coordinates and
+the `snowCovered` flag:
+
+```sh
+bash tools/validate_a104.sh /path/to/MinecraftVersions-a1.0.4
+```
+
+The script compiles a tiny adapter against the reference checkout's existing
+`minecraft/bin` classes, builds the Rust dump helper, and compares exact 32,768
+byte chunk arrays. It only reads the reference checkout and does not modify or
+push to Forgejo.

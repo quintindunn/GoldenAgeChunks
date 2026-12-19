@@ -37,6 +37,19 @@ pub struct ChunkSurface {
     pub cells: Vec<SurfaceCell>,
 }
 
+/// The complete block array for one chunk.
+///
+/// Blocks use the same layout as the original alpha Java client:
+/// `(local_x << 11) | (local_z << 7) | y`, with 32,768 bytes per chunk.
+/// Keeping this available makes the generator useful to validators and
+/// future features that need more than the topmost block.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChunkBlocks {
+    pub chunk_x: i32,
+    pub chunk_z: i32,
+    pub blocks: Vec<u8>,
+}
+
 /// A rectangular chunk-range query result.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SurfaceRegion {
@@ -141,7 +154,7 @@ impl A104TerrainGenerator {
         self.snow_covered
     }
 
-    pub fn generate_chunk_surface(&mut self, chunk_x: i32, chunk_z: i32) -> ChunkSurface {
+    pub fn generate_chunk_blocks(&mut self, chunk_x: i32, chunk_z: i32) -> ChunkBlocks {
         self.rand.set_seed(
             (chunk_x as i64)
                 .wrapping_mul(341_873_128_712)
@@ -152,13 +165,23 @@ impl A104TerrainGenerator {
         self.generate_terrain(chunk_x, chunk_z, &mut blocks);
         self.replace_surface_blocks(chunk_x, chunk_z, &mut blocks);
 
+        ChunkBlocks {
+            chunk_x,
+            chunk_z,
+            blocks,
+        }
+    }
+
+    pub fn generate_chunk_surface(&mut self, chunk_x: i32, chunk_z: i32) -> ChunkSurface {
+        let chunk = self.generate_chunk_blocks(chunk_x, chunk_z);
+
         let mut cells = Vec::with_capacity(CHUNK_SIZE * CHUNK_SIZE);
         for local_z in 0..CHUNK_SIZE {
             for local_x in 0..CHUNK_SIZE {
                 let mut height = 0;
                 let mut block_id = BLOCK_AIR;
                 for y in (0..WORLD_HEIGHT).rev() {
-                    let block = blocks[block_index(local_x, y, local_z)];
+                    let block = chunk.blocks[block_index(local_x, y, local_z)];
                     if block != BLOCK_AIR {
                         height = y as u8;
                         block_id = block;

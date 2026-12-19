@@ -1,0 +1,45 @@
+use seedmap::A104TerrainGenerator;
+use std::env;
+use std::io::{self, Write};
+
+fn main() -> io::Result<()> {
+    let mut args = env::args().skip(1);
+    let seed = required_argument(&mut args, "seed")?
+        .parse::<i64>()
+        .map_err(|error| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("invalid seed: {error}"),
+            )
+        })?;
+    let chunk_x = required_argument(&mut args, "chunk x")?
+        .parse::<i32>()
+        .map_err(|error| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("invalid chunk x: {error}"),
+            )
+        })?;
+    let chunk_z = required_argument(&mut args, "chunk z")?
+        .parse::<i32>()
+        .map_err(|error| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("invalid chunk z: {error}"),
+            )
+        })?;
+    let snow_covered = args.next().as_deref() == Some("1");
+
+    let mut generator = A104TerrainGenerator::with_snow_covered(seed, snow_covered);
+    let chunk = generator.generate_chunk_blocks(chunk_x, chunk_z);
+    io::stdout().write_all(&chunk.blocks)
+}
+
+fn required_argument(args: &mut impl Iterator<Item = String>, name: &str) -> io::Result<String> {
+    args.next().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("usage: dump-chunk <seed> <chunk x> <chunk z> [snow: 0|1]; missing {name}"),
+        )
+    })
+}
