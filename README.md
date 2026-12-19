@@ -17,6 +17,9 @@ The current milestone ports the terrain and noise path from the `a1.0.4` branch 
 - a feature query API for world-space ore, tree, vegetation, dungeon, and liquid
   points across arbitrary chunk ranges; the web viewer requests only enabled
   overlay layers and shares the population pass with the surface map;
+- staged population execution that stops at the last requested feature stage
+  and advances the RNG without materializing irrelevant minable veins when a
+  later requested stage still depends on the original RNG sequence;
 - an explicit a1.0.4 `snowCovered` setting for the frozen water layer. It defaults to off because the original game stores that world-level flag in `level.dat` rather than deriving it from the seed.
 
 Biomes, slime chunks, monoliths, Far Lands, additional versions, and other overlays are intentionally separate future milestones.

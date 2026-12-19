@@ -5,6 +5,32 @@ use crate::features::block_index;
 use crate::noise::{cos_table, sin_table, JavaRandom};
 use std::collections::HashMap;
 
+/// The last population stage required by a query. Each stage includes all
+/// earlier stages because those passes can affect block state or RNG state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum PopulationStage {
+    Dungeons,
+    Ores,
+    Trees,
+    Vegetation,
+    Liquids,
+}
+
+impl PopulationStage {
+    pub(crate) fn from_layers(layers: &[crate::types::FeatureLayer]) -> Option<Self> {
+        layers.iter().fold(None, |stage, layer| {
+            let requested = match layer {
+                crate::types::FeatureLayer::Dungeons => Self::Dungeons,
+                crate::types::FeatureLayer::Ores => Self::Ores,
+                crate::types::FeatureLayer::Trees => Self::Trees,
+                crate::types::FeatureLayer::Vegetation => Self::Vegetation,
+                crate::types::FeatureLayer::Liquids => Self::Liquids,
+            };
+            Some(stage.map_or(requested, |current| current.max(requested)))
+        })
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct PopulationWorld {
     pub(crate) chunks: HashMap<(i32, i32), Vec<u8>>,
@@ -149,6 +175,18 @@ pub(crate) fn generate_minable(
                 }
             }
         }
+    }
+}
+
+/// Advance the exact RNG sequence used by a minable vein without touching a
+/// world. This is used when a query needs a later population stage but does
+/// not need ore/dirt/gravel blocks materialized.
+pub(crate) fn skip_minable(random: &mut JavaRandom, count: i32) {
+    random.next_float();
+    random.next_int(3);
+    random.next_int(3);
+    for _ in 0..=count {
+        random.next_double();
     }
 }
 

@@ -22,7 +22,7 @@ use features::{block_index, chunk_seed, collect_feature_points, surface_from_blo
 use noise::{cos_table, floor_double, sin_table, JavaRandom, NoiseGeneratorOctaves};
 use population::{
     generate_dungeon, generate_flower, generate_liquid, generate_minable, generate_tree,
-    PopulationWorld,
+    skip_minable, PopulationStage, PopulationWorld,
 };
 
 /// The a1.0.4 terrain generator.
@@ -106,7 +106,8 @@ impl A104TerrainGenerator {
     /// to spill across chunk borders, so the four population origins that can
     /// affect the requested chunk are applied to a small terrain-backed world.
     pub fn generate_populated_chunk(&mut self, chunk_x: i32, chunk_z: i32) -> ChunkBlocks {
-        let mut world = self.generate_populated_world(chunk_x, chunk_z, 1, 1);
+        let mut world =
+            self.generate_populated_world(chunk_x, chunk_z, 1, 1, PopulationStage::Liquids);
 
         ChunkBlocks {
             chunk_x,
@@ -124,6 +125,7 @@ impl A104TerrainGenerator {
         min_chunk_z: i32,
         width_chunks: u32,
         depth_chunks: u32,
+        stage: PopulationStage,
     ) -> PopulationWorld {
         let mut world = PopulationWorld::default();
         let max_chunk_x = min_chunk_x + width_chunks as i32;
@@ -143,13 +145,19 @@ impl A104TerrainGenerator {
         // observable when population edits overlap at chunk borders.
         for x in (min_chunk_x - 1)..max_chunk_x {
             for z in (min_chunk_z - 1)..max_chunk_z {
-                self.populate_one(x, z, &mut world);
+                self.populate_one(x, z, &mut world, stage);
             }
         }
         world
     }
 
-    fn populate_one(&mut self, chunk_x: i32, chunk_z: i32, world: &mut PopulationWorld) {
+    fn populate_one(
+        &mut self,
+        chunk_x: i32,
+        chunk_z: i32,
+        world: &mut PopulationWorld,
+        stage: PopulationStage,
+    ) {
         self.rand.set_seed(self.world_seed);
         let odd_x = self.rand.next_long() / 2 * 2 + 1;
         let odd_z = self.rand.next_long() / 2 * 2 + 1;
@@ -168,32 +176,69 @@ impl A104TerrainGenerator {
             let z = origin_z + self.rand.next_int(16) + 8;
             let _ = generate_dungeon(world, &mut self.rand, x, y, z);
         }
+        if stage == PopulationStage::Dungeons {
+            return;
+        }
+
+        let generate_ores = stage >= PopulationStage::Ores;
         for _ in 0..20 {
             let (x, y, z) = self.next_population_position(origin_x, origin_z, 0, 128, 0);
-            generate_minable(world, &mut self.rand, x, y, z, BLOCK_DIRT, 32);
+            if generate_ores {
+                generate_minable(world, &mut self.rand, x, y, z, BLOCK_DIRT, 32);
+            } else {
+                skip_minable(&mut self.rand, 32);
+            }
         }
         for _ in 0..10 {
             let (x, y, z) = self.next_population_position(origin_x, origin_z, 0, 128, 0);
-            generate_minable(world, &mut self.rand, x, y, z, BLOCK_GRAVEL, 32);
+            if generate_ores {
+                generate_minable(world, &mut self.rand, x, y, z, BLOCK_GRAVEL, 32);
+            } else {
+                skip_minable(&mut self.rand, 32);
+            }
         }
         for _ in 0..20 {
             let (x, y, z) = self.next_population_position(origin_x, origin_z, 0, 128, 0);
-            generate_minable(world, &mut self.rand, x, y, z, BLOCK_COAL_ORE, 16);
+            if generate_ores {
+                generate_minable(world, &mut self.rand, x, y, z, BLOCK_COAL_ORE, 16);
+            } else {
+                skip_minable(&mut self.rand, 16);
+            }
         }
         for _ in 0..20 {
             let (x, y, z) = self.next_population_position(origin_x, origin_z, 0, 64, 0);
-            generate_minable(world, &mut self.rand, x, y, z, BLOCK_IRON_ORE, 8);
+            if generate_ores {
+                generate_minable(world, &mut self.rand, x, y, z, BLOCK_IRON_ORE, 8);
+            } else {
+                skip_minable(&mut self.rand, 8);
+            }
         }
         for _ in 0..2 {
             let (x, y, z) = self.next_population_position(origin_x, origin_z, 0, 32, 0);
-            generate_minable(world, &mut self.rand, x, y, z, BLOCK_GOLD_ORE, 8);
+            if generate_ores {
+                generate_minable(world, &mut self.rand, x, y, z, BLOCK_GOLD_ORE, 8);
+            } else {
+                skip_minable(&mut self.rand, 8);
+            }
         }
         for _ in 0..8 {
             let (x, y, z) = self.next_population_position(origin_x, origin_z, 0, 16, 0);
-            generate_minable(world, &mut self.rand, x, y, z, BLOCK_REDSTONE_ORE, 7);
+            if generate_ores {
+                generate_minable(world, &mut self.rand, x, y, z, BLOCK_REDSTONE_ORE, 7);
+            } else {
+                skip_minable(&mut self.rand, 7);
+            }
         }
         let (x, y, z) = self.next_population_position(origin_x, origin_z, 0, 16, 0);
-        generate_minable(world, &mut self.rand, x, y, z, BLOCK_DIAMOND_ORE, 7);
+        if generate_ores {
+            generate_minable(world, &mut self.rand, x, y, z, BLOCK_DIAMOND_ORE, 7);
+        } else {
+            skip_minable(&mut self.rand, 7);
+        }
+
+        if stage == PopulationStage::Ores {
+            return;
+        }
 
         let noise = self
             .mob_spawner_noise
@@ -212,6 +257,10 @@ impl A104TerrainGenerator {
             generate_tree(world, &mut self.rand, x, y, z);
         }
 
+        if stage == PopulationStage::Trees {
+            return;
+        }
+
         for _ in 0..2 {
             let (x, y, z) = self.next_population_position(origin_x, origin_z, 8, 128, 8);
             generate_flower(world, &mut self.rand, x, y, z, BLOCK_YELLOW_FLOWER);
@@ -227,6 +276,9 @@ impl A104TerrainGenerator {
         if self.rand.next_int(8) == 0 {
             let (x, y, z) = self.next_population_position(origin_x, origin_z, 8, 128, 8);
             generate_flower(world, &mut self.rand, x, y, z, BLOCK_RED_MUSHROOM);
+        }
+        if stage == PopulationStage::Vegetation {
+            return;
         }
         for _ in 0..50 {
             let x = origin_x + self.rand.next_int(16) + 8;
@@ -299,8 +351,13 @@ impl A104TerrainGenerator {
     ) -> SurfaceRegion {
         let width_chunks = width_chunks.clamp(1, 64);
         let depth_chunks = depth_chunks.clamp(1, 64);
-        let world =
-            self.generate_populated_world(min_chunk_x, min_chunk_z, width_chunks, depth_chunks);
+        let world = self.generate_populated_world(
+            min_chunk_x,
+            min_chunk_z,
+            width_chunks,
+            depth_chunks,
+            PopulationStage::Liquids,
+        );
         let mut cells = Vec::with_capacity(
             width_chunks as usize * depth_chunks as usize * CHUNK_SIZE * CHUNK_SIZE,
         );
@@ -355,8 +412,18 @@ impl A104TerrainGenerator {
             );
         }
 
-        let world =
-            self.generate_populated_world(min_chunk_x, min_chunk_z, width_chunks, depth_chunks);
+        let stage = PopulationStage::from_layers(layers).unwrap_or(PopulationStage::Liquids);
+        let world = self.generate_populated_world(
+            min_chunk_x,
+            min_chunk_z,
+            width_chunks,
+            depth_chunks,
+            if self.snow_covered {
+                PopulationStage::Liquids
+            } else {
+                stage
+            },
+        );
         let mut cells = Vec::with_capacity(
             width_chunks as usize * depth_chunks as usize * CHUNK_SIZE * CHUNK_SIZE,
         );
@@ -420,8 +487,18 @@ impl A104TerrainGenerator {
         let mut points = Vec::new();
 
         if !layers.is_empty() {
-            let world =
-                self.generate_populated_world(min_chunk_x, min_chunk_z, width_chunks, depth_chunks);
+            let stage = PopulationStage::from_layers(layers).unwrap_or(PopulationStage::Liquids);
+            let world = self.generate_populated_world(
+                min_chunk_x,
+                min_chunk_z,
+                width_chunks,
+                depth_chunks,
+                if self.snow_covered {
+                    PopulationStage::Liquids
+                } else {
+                    stage
+                },
+            );
             for chunk_z in 0..depth_chunks {
                 for chunk_x in 0..width_chunks {
                     let chunk_x = min_chunk_x + chunk_x as i32;
@@ -1148,5 +1225,51 @@ mod tests {
         let mut second_generator = A104TerrainGenerator::new(987654321);
         let second = second_generator.generate_terrain_chunk_blocks(3, -4);
         assert_eq!(first, second);
+    }
+
+    #[test]
+    fn staged_population_matches_full_generation_for_requested_layers() {
+        let cases = [
+            (PopulationStage::Dungeons, FeatureLayer::Dungeons),
+            (PopulationStage::Ores, FeatureLayer::Ores),
+            (PopulationStage::Trees, FeatureLayer::Trees),
+            (PopulationStage::Vegetation, FeatureLayer::Vegetation),
+            (PopulationStage::Liquids, FeatureLayer::Liquids),
+        ];
+
+        for (stage, layer) in cases {
+            let mut staged_generator = A104TerrainGenerator::new(246813579);
+            let staged_world = staged_generator.generate_populated_world(-1, 2, 2, 2, stage);
+            let mut full_generator = A104TerrainGenerator::new(246813579);
+            let full_world =
+                full_generator.generate_populated_world(-1, 2, 2, 2, PopulationStage::Liquids);
+
+            for chunk_z in 2..4 {
+                for chunk_x in -1..1 {
+                    let staged_blocks = staged_world.chunks.get(&(chunk_x, chunk_z)).unwrap();
+                    let full_blocks = full_world.chunks.get(&(chunk_x, chunk_z)).unwrap();
+                    let mut staged_points = Vec::new();
+                    let mut full_points = Vec::new();
+                    collect_feature_points(
+                        chunk_x,
+                        chunk_z,
+                        staged_blocks,
+                        &[layer],
+                        &mut staged_points,
+                    );
+                    collect_feature_points(
+                        chunk_x,
+                        chunk_z,
+                        full_blocks,
+                        &[layer],
+                        &mut full_points,
+                    );
+                    assert_eq!(
+                        staged_points, full_points,
+                        "stage {stage:?}, layer {layer:?}"
+                    );
+                }
+            }
+        }
     }
 }
