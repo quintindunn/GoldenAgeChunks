@@ -44,6 +44,9 @@ rust_target_for() {
         a1.0.15|a1.0.17_02)
             echo "$version"
             ;;
+        a1.2.3)
+            echo a1.2.3
+            ;;
         a1.0.1_01|a1.0.2_01|a1.0.2_02|a1.0.3|a1.0.13_01-1038|a1.0.13_01-1444|a1.0.14-1603|a1.0.14-1659|a1.0.16|a1.0.16_01|a1.0.16_02|a1.0.17_03|a1.0.17_04|a1.1.0-101847|a1.1.1|a1.1.2|a1.1.2_01|a1.2.*)
             echo reference-only
             ;;
@@ -113,12 +116,13 @@ for mapping in "$@"; do
         continue
     fi
 
+    echo "=== $version against Rust $target ==="
     legacy_class_dir="$build_dir/${version}-legacy"
     mkdir -p "$legacy_class_dir"
-    "$JAVAC_BIN" -cp "$reference_bin" -d "$legacy_class_dir" \
-        "$project_root/tools/validate_a104/ReferencePopulatedChunkDump.java"
-
-    echo "=== $version against Rust $target ==="
+    if [[ "$version" != a1.2.3 ]]; then
+        "$JAVAC_BIN" -cp "$reference_bin" -d "$legacy_class_dir" \
+            "$project_root/tools/validate_a104/ReferencePopulatedChunkDump.java"
+    fi
     checks=0
     for populated in 0 1; do
         for seed in "${seeds[@]}"; do

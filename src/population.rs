@@ -159,7 +159,7 @@ impl PopulationWorld {
     pub(crate) fn top_solid_or_liquid_height(&self, x: i32, z: i32) -> i32 {
         for y in (0..128).rev() {
             let block = self.get(x, y, z);
-            if is_solid_block(block)
+            if (is_solid_block(block) && block != BLOCK_LEAVES)
                 || matches!(
                     block,
                     BLOCK_WATER_MOVING | BLOCK_WATER_STILL | BLOCK_LAVA_MOVING
@@ -176,7 +176,12 @@ impl PopulationWorld {
     }
 
     pub(crate) fn can_see_sky(&self, x: i32, y: i32, z: i32) -> bool {
-        (y..128).all(|level| !is_opaque_block(self.get(x, level, z)))
+        // Alpha's height map treats leaves as sky-blocking for placement
+        // checks even though they are non-opaque for most structure tests.
+        (y..128).all(|level| {
+            let block = self.get(x, level, z);
+            !is_opaque_block(block) && block != BLOCK_LEAVES
+        })
     }
 }
 
@@ -293,8 +298,7 @@ pub(crate) fn generate_clay(
         let center_y = y0 + (y1 - y0) * t;
         let center_z = z0 as f64 + (z1 as f64 - z0 as f64) * t;
         let random_radius = random.next_double() * count as f64 / 16.0;
-        let radius_x = (sin_table(step as f32 * std::f32::consts::PI / count as f32) + 1.0)
-            as f64
+        let radius_x = (sin_table(step as f32 * std::f32::consts::PI / count as f32) + 1.0) as f64
             * random_radius
             + 1.0;
         let radius_y = radius_x;
@@ -311,13 +315,7 @@ pub(crate) fn generate_clay(
                     let ny = (block_y as f64 + 0.5 - center_y) / (radius_y / 2.0);
                     let nz = (block_z as f64 + 0.5 - center_z) / (radius_x / 2.0);
                     if nx * nx + ny * ny + nz * nz < 1.0 {
-                        world.replace_if_block(
-                            block_x,
-                            block_y,
-                            block_z,
-                            BLOCK_SAND,
-                            BLOCK_CLAY,
-                        );
+                        world.replace_if_block(block_x, block_y, block_z, BLOCK_SAND, BLOCK_CLAY);
                     }
                 }
             }
@@ -465,7 +463,13 @@ pub(crate) fn generate_flower(
     }
 }
 
-pub(crate) fn generate_cactus(world: &mut PopulationWorld, random: &mut JavaRandom, x: i32, y: i32, z: i32) {
+pub(crate) fn generate_cactus(
+    world: &mut PopulationWorld,
+    random: &mut JavaRandom,
+    x: i32,
+    y: i32,
+    z: i32,
+) {
     for _ in 0..10 {
         let px = x + random.next_int(8) - random.next_int(8);
         let py = y + random.next_int(4) - random.next_int(4);
@@ -489,6 +493,26 @@ pub(crate) fn generate_cactus(world: &mut PopulationWorld, random: &mut JavaRand
             if horizontal_clear && (below == BLOCK_CACTUS || below == BLOCK_SAND) {
                 world.set(px, block_y, pz, BLOCK_CACTUS);
             }
+        }
+    }
+}
+
+pub(crate) fn generate_pumpkin(
+    world: &mut PopulationWorld,
+    random: &mut JavaRandom,
+    x: i32,
+    y: i32,
+    z: i32,
+) {
+    for _ in 0..64 {
+        let px = x + random.next_int(8) - random.next_int(8);
+        let py = y + random.next_int(4) - random.next_int(4);
+        let pz = z + random.next_int(8) - random.next_int(8);
+        if world.get(px, py, pz) == BLOCK_AIR
+            && world.get(px, py - 1, pz) == BLOCK_GRASS
+            && !world.is_solid(px, py, pz)
+        {
+            world.set(px, py, pz, BLOCK_PUMPKIN);
         }
     }
 }

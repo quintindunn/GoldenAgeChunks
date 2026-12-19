@@ -72,7 +72,10 @@ identical terrain code.
 
 Supported version values are `MinecraftVersion::A104`, `A105`, `A106`,
 `A10601`, `A10603`, `A107`, `A10801`, `A109`, `A1010`, `A1011`, `A1012`,
-`A1013`, `A1015`, and `A1017_02`.
+`A1013`, `A1015`, `A1017_02`, and `A123` (`a1.2.3`). The a1.2.3 path
+includes its biome climate manager, biome-aware terrain replacement, alpha
+temperature snow/ice rules, and its population-specific tree, pumpkin, cactus,
+reed, liquid, and dungeon behavior.
 
 ### Chunk generation
 

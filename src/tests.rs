@@ -294,6 +294,7 @@ fn every_supported_version_exercises_every_feature_layer() {
         MinecraftVersion::A1013,
         MinecraftVersion::A1015,
         MinecraftVersion::A1017_02,
+        MinecraftVersion::A123,
     ];
 
     for version in versions {
