@@ -12,7 +12,7 @@ The current milestone ports the terrain and noise path from the `a1.0.4` branch 
 - numeric and text seed parsing compatible with Java's old string hash behavior;
 - a local web viewer with persistent seed input, version selection, world-coordinate navigation with automatic chunk translation, buffered viewport loading, panning, zooming, hover inspection, a chunk grid, and height shading;
 - a top-down surface map using the original terrain, cave, and population algorithms;
-- a populated-chunk API covering a1.0.4–a1.0.12 ores, dungeons, trees, flowers,
+- a populated-chunk API covering a1.0.4–a1.0.13 ores, dungeons, trees, flowers,
   mushrooms, clay deposits, reeds, liquid springs, snow placement, a1.0.6 big
   trees, and cactus;
 - a feature query API for world-space ore, tree, vegetation, dungeon, clay, reed,
@@ -123,11 +123,16 @@ bash tools/validate_a109.sh /path/to/MinecraftVersions-a1.0.9
 bash tools/validate_a1010.sh /path/to/MinecraftVersions-a1.0.10
 bash tools/validate_a1011.sh /path/to/MinecraftVersions-a1.0.11
 bash tools/validate_a1012.sh /path/to/MinecraftVersions-a1.0.12
+bash tools/validate_a1013.sh /path/to/MinecraftVersions-a1.0.13
 ```
 
 The a1.0.11 validator checks its clay and reed population passes against the
 matching compiled reference branch. a1.0.12 has no terrain or population
 changes relative to a1.0.11, and its validator independently confirms that.
+
+The a1.0.13 validator checks the unchanged terrain, cave, and population paths
+against the a1.0.13 compiled reference using Java 8. Its source changes are
+limited to client, network, and session-lock behavior.
 
 The a1.0.5 and a1.0.6 population passes use the newer top-solid-or-liquid snow
 lookup. a1.0.6 also selects the original big-tree generator on 10% of
@@ -142,5 +147,5 @@ Run the ten-workload version benchmark with:
 cargo run --release --bin benchmark_versions
 ```
 
-The recorded a1.0.4, a1.0.5-2149, a1.0.6, a1.0.6_01, a1.0.6_03, a1.0.7, a1.0.8_01, a1.0.9, a1.0.10, a1.0.11, and a1.0.12 results are in
+The recorded a1.0.4, a1.0.5-2149, a1.0.6, a1.0.6_01, a1.0.6_03, a1.0.7, a1.0.8_01, a1.0.9, a1.0.10, a1.0.11, a1.0.12, and a1.0.13 results are in
 [`benchmarks/version-benchmarks.md`](benchmarks/version-benchmarks.md).
