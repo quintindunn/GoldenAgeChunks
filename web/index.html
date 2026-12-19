@@ -97,7 +97,9 @@
     const snowInput = document.getElementById('snow');
     const featureInputs = [...document.querySelectorAll('.feature-layer')];
     let region = null;
-    let cellLookup = new Map();
+    let cellBlocks = new Uint8Array();
+    let cellHeights = new Uint8Array();
+    let terrainCanvas = null;
     let zoom = 3;
     let viewCenterX = 0;
     let viewCenterZ = 0;
@@ -137,8 +139,7 @@
       scheduleRegionCheck();
     }
 
-    function color(cell) {
-      const colors = {
+    const blockColors = {
         1: [122, 122, 122], 2: [91, 163, 72], 3: [134, 96, 67], 4: [105, 105, 105],
         7: [48, 48, 48], 8: [61, 119, 202], 9: [61, 119, 202], 10: [220, 91, 42],
         11: [220, 91, 42], 12: [218, 205, 133], 13: [145, 145, 145], 14: [224, 192, 64],
@@ -146,11 +147,7 @@
         37: [236, 211, 54], 38: [190, 50, 45], 39: [110, 74, 47], 40: [195, 55, 45],
         48: [105, 105, 105], 52: [96, 72, 112], 54: [151, 112, 72], 56: [70, 220, 220],
         73: [164, 50, 50], 78: [239, 239, 239], 79: [174, 214, 232]
-      };
-      const base = colors[cell.b] || [20, 20, 20];
-      const shade = shadeInput.checked ? 0.72 + (cell.h / 127) * 0.42 : 1;
-      return `rgb(${Math.min(255, base[0] * shade)}, ${Math.min(255, base[1] * shade)}, ${Math.min(255, base[2] * shade)})`;
-    }
+    };
 
     function featureColor(feature) {
       const colors = {
@@ -168,6 +165,58 @@
       return featureInputs.filter(input => input.checked).map(input => input.dataset.layer);
     }
 
+    function decodeSurface(region) {
+      const bytes = Uint8Array.from(atob(region.cells_packed), character => character.charCodeAt(0));
+      const width = region.width;
+      const depth = region.depth;
+      const chunksWide = width / 16;
+      const chunksDeep = depth / 16;
+      cellBlocks = new Uint8Array(width * depth);
+      cellHeights = new Uint8Array(width * depth);
+      let packedIndex = 0;
+      for (let chunkZ = 0; chunkZ < chunksDeep; chunkZ += 1) {
+        for (let chunkX = 0; chunkX < chunksWide; chunkX += 1) {
+          for (let localZ = 0; localZ < 16; localZ += 1) {
+            for (let localX = 0; localX < 16; localX += 1) {
+              const index = (chunkZ * 16 + localZ) * width + chunkX * 16 + localX;
+              const byteIndex = packedIndex * 2;
+              cellBlocks[index] = bytes[byteIndex];
+              cellHeights[index] = bytes[byteIndex + 1];
+              packedIndex += 1;
+            }
+          }
+        }
+      }
+      rebuildTerrainBitmap();
+    }
+
+    function rebuildTerrainBitmap() {
+      if (!region) return;
+      terrainCanvas = document.createElement('canvas');
+      terrainCanvas.width = region.width;
+      terrainCanvas.height = region.depth;
+      const bitmapContext = terrainCanvas.getContext('2d');
+      const image = bitmapContext.createImageData(region.width, region.depth);
+      for (let index = 0; index < cellBlocks.length; index += 1) {
+        const base = blockColors[cellBlocks[index]] || [20, 20, 20];
+        const shade = shadeInput.checked ? 0.72 + (cellHeights[index] / 127) * 0.42 : 1;
+        const pixel = index * 4;
+        image.data[pixel] = Math.min(255, base[0] * shade);
+        image.data[pixel + 1] = Math.min(255, base[1] * shade);
+        image.data[pixel + 2] = Math.min(255, base[2] * shade);
+        image.data[pixel + 3] = 255;
+      }
+      bitmapContext.putImageData(image, 0, 0);
+    }
+
+    function surfaceIndex(worldX, worldZ) {
+      if (!region) return -1;
+      const localX = worldX - region.min_x * 16;
+      const localZ = worldZ - region.min_z * 16;
+      if (localX < 0 || localX >= region.width || localZ < 0 || localZ >= region.depth) return -1;
+      return localZ * region.width + localX;
+    }
+
     function draw() {
       const width = canvas.clientWidth;
       const height = canvas.clientHeight;
@@ -178,15 +227,11 @@
       const startX = width / 2 - viewCenterX * zoom;
       const startZ = height / 2 - viewCenterZ * zoom;
       const bounds = visibleBounds();
-      for (let worldZ = bounds.minZ; worldZ <= bounds.maxZ; worldZ += 1) {
-        for (let worldX = bounds.minX; worldX <= bounds.maxX; worldX += 1) {
-          const cell = cellLookup.get(`${worldX},${worldZ}`);
-          if (!cell) continue;
-          const x = startX + worldX * zoom;
-          const z = startZ + worldZ * zoom;
-          context.fillStyle = color(cell);
-          context.fillRect(Math.floor(x), Math.floor(z), Math.ceil(zoom) + 1, Math.ceil(zoom) + 1);
-        }
+      if (terrainCanvas) {
+        context.imageSmoothingEnabled = false;
+        const terrainX = startX + region.min_x * 16 * zoom;
+        const terrainZ = startZ + region.min_z * 16 * zoom;
+        context.drawImage(terrainCanvas, terrainX, terrainZ, region.width * zoom, region.depth * zoom);
       }
       if (gridInput.checked) {
         context.strokeStyle = 'rgba(20, 25, 32, .58)';
@@ -301,7 +346,7 @@
         const nextRegion = await response.json();
         if (serial !== requestSerial) return;
         region = nextRegion;
-        cellLookup = new Map(region.cells.map(cell => [`${cell.x},${cell.z}`, cell]));
+        decodeSurface(region);
         status.textContent = `Seed ${seedInput.value || '0'} · ${region.width}×${region.depth} blocks · ${region.features.length} feature points · center ${centerX}, ${centerZ} · chunk ${chunkX}, ${chunkZ}`;
         draw();
       } catch (error) {
@@ -326,7 +371,8 @@
     seedInput.addEventListener('input', rememberSeed);
     seedInput.addEventListener('keydown', event => { if (event.key === 'Enter') generate(); });
     [centerXInput, centerZInput].forEach(input => input.addEventListener('input', updateCoordinateTranslation));
-    [gridInput, shadeInput].forEach(input => input.addEventListener('change', draw));
+    gridInput.addEventListener('change', draw);
+    shadeInput.addEventListener('change', () => { rebuildTerrainBitmap(); draw(); });
     featureInputs.forEach(input => input.addEventListener('change', () => loadRegion('Re-rendering visible chunks…')));
     snowInput.addEventListener('change', generate);
     window.addEventListener('resize', resize);
@@ -344,10 +390,10 @@
     canvas.addEventListener('mousemove', event => {
       const worldX = Math.floor(viewCenterX + (event.offsetX - canvas.clientWidth / 2) / zoom);
       const worldZ = Math.floor(viewCenterZ + (event.offsetY - canvas.clientHeight / 2) / zoom);
-      const cell = cellLookup.get(`${worldX},${worldZ}`);
+      const index = surfaceIndex(worldX, worldZ);
       hoverInfo.classList.remove('idle');
-      hoverInfo.textContent = cell
-        ? `X ${worldX} · Y ${cell.h} · Z ${worldZ} · ${blockNames[cell.b] || `Block ${cell.b}`} (${cell.b})`
+      hoverInfo.textContent = index >= 0
+        ? `X ${worldX} · Y ${cellHeights[index]} · Z ${worldZ} · ${blockNames[cellBlocks[index]] || `Block ${cellBlocks[index]}`} (${cellBlocks[index]})`
         : `X ${worldX} · Z ${worldZ} · Chunk is loading…`;
     });
     canvas.addEventListener('mouseleave', () => {

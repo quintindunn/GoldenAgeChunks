@@ -10,7 +10,7 @@ The current milestone ports the terrain and noise path from the `a1.0.4` branch 
 - explicit terrain-only and cave-aware generation APIs, so callers do not pay
   for cave carving unless their query requires it;
 - numeric and text seed parsing compatible with Java's old string hash behavior;
-- a local web viewer with seed input, version selection, world-coordinate navigation with automatic chunk translation, panning, zooming, a chunk grid, and height shading;
+- a local web viewer with persistent seed input, version selection, world-coordinate navigation with automatic chunk translation, buffered viewport loading, panning, zooming, hover inspection, a chunk grid, and height shading;
 - a top-down surface map using the original terrain, cave, and population algorithms;
 - a populated-chunk API covering a1.0.4 ores, dungeons, trees, flowers, mushrooms,
   liquid springs, and snow placement;
@@ -56,6 +56,10 @@ planners can be added without mixing algorithms together:
 - `src/constants.rs`, `src/seed.rs`, and `src/render.rs` contain shared constants,
   seed parsing, and viewer colors.
 - `src/lib.rs` is the small public facade; `src/tests.rs` contains generator tests.
+
+The web viewer transfers surface cells as a compact block/height buffer rather
+than one JSON object per block, and renders the loaded surface through a single
+bitmap so panning does not redraw every block individually.
 
 ## Differential validation
 

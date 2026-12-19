@@ -159,7 +159,8 @@ impl SurfaceRegion {
     /// Serialize the region for the small local viewer without adding a
     /// dependency to the generation library.
     pub fn to_json(&self) -> String {
-        let mut output = String::with_capacity(self.cells.len() * 20 + 100);
+        let packed = pack_surface_cells(&self.cells);
+        let mut output = String::with_capacity(packed.len() + 100);
         output.push_str("{\"min_x\":");
         output.push_str(&self.min_chunk_x.to_string());
         output.push_str(",\"min_z\":");
@@ -168,24 +169,9 @@ impl SurfaceRegion {
         output.push_str(&self.width_blocks().to_string());
         output.push_str(",\"depth\":");
         output.push_str(&self.depth_blocks().to_string());
-        output.push_str(",\"cells\":[");
-
-        for (index, cell) in self.cells.iter().enumerate() {
-            if index != 0 {
-                output.push(',');
-            }
-            output.push_str("{\"x\":");
-            output.push_str(&cell.world_x.to_string());
-            output.push_str(",\"z\":");
-            output.push_str(&cell.world_z.to_string());
-            output.push_str(",\"h\":");
-            output.push_str(&cell.height.to_string());
-            output.push_str(",\"b\":");
-            output.push_str(&cell.block_id.to_string());
-            output.push('}');
-        }
-
-        output.push_str("]}");
+        output.push_str(",\"cells_packed\":\"");
+        output.push_str(&packed);
+        output.push_str("\"}");
         output
     }
 
@@ -212,4 +198,40 @@ impl SurfaceRegion {
         output.push_str("]}");
         output
     }
+}
+
+/// Pack the surface in the same chunk-major order used by region generation.
+/// Each cell is two bytes: block ID followed by surface height. Base64 keeps
+/// the response valid JSON while reducing the wire representation to roughly
+/// one sixth of the old per-cell object format.
+fn pack_surface_cells(cells: &[SurfaceCell]) -> String {
+    let mut bytes = Vec::with_capacity(cells.len() * 2);
+    for cell in cells {
+        bytes.push(cell.block_id);
+        bytes.push(cell.height);
+    }
+    base64_encode(&bytes)
+}
+
+fn base64_encode(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut output = String::with_capacity((bytes.len() + 2) / 3 * 4);
+    for chunk in bytes.chunks(3) {
+        let first = chunk[0] as usize;
+        let second = chunk.get(1).copied().unwrap_or(0) as usize;
+        let third = chunk.get(2).copied().unwrap_or(0) as usize;
+        output.push(TABLE[first >> 2] as char);
+        output.push(TABLE[((first & 0x03) << 4) | (second >> 4)] as char);
+        output.push(if chunk.len() > 1 {
+            TABLE[((second & 0x0f) << 2) | (third >> 6)] as char
+        } else {
+            '='
+        });
+        output.push(if chunk.len() > 2 {
+            TABLE[third & 0x3f] as char
+        } else {
+            '='
+        });
+    }
+    output
 }
