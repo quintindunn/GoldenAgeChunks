@@ -304,23 +304,28 @@ impl A104TerrainGenerator {
         self.snow_covered
     }
 
-    pub fn generate_chunk_blocks(&mut self, chunk_x: i32, chunk_z: i32) -> ChunkBlocks {
-        self.rand.set_seed(
-            (chunk_x as i64)
-                .wrapping_mul(341_873_128_712)
-                .wrapping_add((chunk_z as i64).wrapping_mul(132_897_987_541)),
-        );
+    /// Generate terrain and surface replacement without carving caves.
+    /// This is the fast path for a top-down map that does not request cave
+    /// data or population features.
+    pub fn generate_terrain_chunk_blocks(&mut self, chunk_x: i32, chunk_z: i32) -> ChunkBlocks {
+        self.rand.set_seed(chunk_seed(chunk_x, chunk_z));
 
         let mut blocks = vec![BLOCK_AIR; BLOCKS_PER_CHUNK];
         self.generate_terrain(chunk_x, chunk_z, &mut blocks);
         self.replace_surface_blocks(chunk_x, chunk_z, &mut blocks);
-        self.carve_caves(chunk_x, chunk_z, &mut blocks);
 
         ChunkBlocks {
             chunk_x,
             chunk_z,
             blocks,
         }
+    }
+
+    /// Generate a chunk with terrain, surface replacement, and caves.
+    pub fn generate_chunk_blocks(&mut self, chunk_x: i32, chunk_z: i32) -> ChunkBlocks {
+        let mut chunk = self.generate_terrain_chunk_blocks(chunk_x, chunk_z);
+        self.carve_caves(chunk_x, chunk_z, &mut chunk.blocks);
+        chunk
     }
 
     /// Generate a chunk after a1.0.4's population pass. Population is allowed
@@ -501,6 +506,11 @@ impl A104TerrainGenerator {
         surface_from_blocks(chunk_x, chunk_z, &chunk.blocks)
     }
 
+    pub fn generate_terrain_surface(&mut self, chunk_x: i32, chunk_z: i32) -> ChunkSurface {
+        let chunk = self.generate_terrain_chunk_blocks(chunk_x, chunk_z);
+        surface_from_blocks(chunk_x, chunk_z, &chunk.blocks)
+    }
+
     pub fn generate_populated_surface(&mut self, chunk_x: i32, chunk_z: i32) -> ChunkSurface {
         let chunk = self.generate_populated_chunk(chunk_x, chunk_z);
         surface_from_blocks(chunk_x, chunk_z, &chunk.blocks)
@@ -560,7 +570,7 @@ impl A104TerrainGenerator {
         // so it remains an explicit reason to take the slower path.
         if layers.is_empty() && !self.snow_covered {
             return (
-                self.generate_region(min_chunk_x, min_chunk_z, width_chunks, depth_chunks),
+                self.generate_terrain_region(min_chunk_x, min_chunk_z, width_chunks, depth_chunks),
                 FeatureRegion {
                     min_chunk_x,
                     min_chunk_z,
@@ -677,6 +687,40 @@ impl A104TerrainGenerator {
             for chunk_x in 0..width_chunks {
                 cells.extend(
                     self.generate_chunk_surface(
+                        min_chunk_x + chunk_x as i32,
+                        min_chunk_z + chunk_z as i32,
+                    )
+                    .cells,
+                );
+            }
+        }
+
+        SurfaceRegion {
+            min_chunk_x,
+            min_chunk_z,
+            width_chunks,
+            depth_chunks,
+            cells,
+        }
+    }
+
+    pub fn generate_terrain_region(
+        &mut self,
+        min_chunk_x: i32,
+        min_chunk_z: i32,
+        width_chunks: u32,
+        depth_chunks: u32,
+    ) -> SurfaceRegion {
+        let width_chunks = width_chunks.clamp(1, 64);
+        let depth_chunks = depth_chunks.clamp(1, 64);
+        let mut cells = Vec::with_capacity(
+            width_chunks as usize * depth_chunks as usize * CHUNK_SIZE * CHUNK_SIZE,
+        );
+
+        for chunk_z in 0..depth_chunks {
+            for chunk_x in 0..width_chunks {
+                cells.extend(
+                    self.generate_terrain_surface(
                         min_chunk_x + chunk_x as i32,
                         min_chunk_z + chunk_z as i32,
                     )
@@ -1330,6 +1374,12 @@ fn is_tree_trunk_base(blocks: &[u8], x: usize, y: usize, z: usize) -> bool {
 
 fn block_index(x: usize, y: usize, z: usize) -> usize {
     (x << 11) | (z << 7) | y
+}
+
+fn chunk_seed(chunk_x: i32, chunk_z: i32) -> i64 {
+    (chunk_x as i64)
+        .wrapping_mul(341_873_128_712)
+        .wrapping_add((chunk_z as i64).wrapping_mul(132_897_987_541))
 }
 
 #[derive(Default)]
@@ -2244,7 +2294,19 @@ mod tests {
         let (optimized, features) =
             optimized_generator.generate_populated_region_with_features(-2, 3, 2, 2, &[]);
         let mut terrain_generator = A104TerrainGenerator::new(12345);
-        assert_eq!(optimized, terrain_generator.generate_region(-2, 3, 2, 2));
+        assert_eq!(
+            optimized,
+            terrain_generator.generate_terrain_region(-2, 3, 2, 2)
+        );
         assert!(features.points.is_empty());
+    }
+
+    #[test]
+    fn terrain_chunk_path_is_deterministic() {
+        let mut terrain_generator = A104TerrainGenerator::new(987654321);
+        let first = terrain_generator.generate_terrain_chunk_blocks(3, -4);
+        let mut second_generator = A104TerrainGenerator::new(987654321);
+        let second = second_generator.generate_terrain_chunk_blocks(3, -4);
+        assert_eq!(first, second);
     }
 }

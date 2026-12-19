@@ -7,6 +7,8 @@ Local Chunkbase-style tooling for early Minecraft world generation, written in R
 The current milestone ports the terrain and noise path from the `a1.0.4` branch of the local `MinecraftVersions` repository. It provides:
 
 - a reusable Rust library for deterministic chunk and rectangular range queries;
+- explicit terrain-only and cave-aware generation APIs, so callers do not pay
+  for cave carving unless their query requires it;
 - numeric and text seed parsing compatible with Java's old string hash behavior;
 - a local web viewer with seed input, version selection, world-coordinate navigation with automatic chunk translation, panning, zooming, a chunk grid, and height shading;
 - a top-down surface map using the original terrain, cave, and population algorithms;
