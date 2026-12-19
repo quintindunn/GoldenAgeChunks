@@ -75,9 +75,26 @@ workloads on 2026-12-19:
 | a1.0.6_01 | `ore_tree_query_8x8` | 3 | 69.415 | 69.530 | 70.904 | 73.767 | `7239204532918785488` |
 | a1.0.6_01 | `populated_region_dungeons_trees` | 2 | 66.986 | 67.549 | 67.267 | 67.549 | `12164415973868777712` |
 
+The following a1.0.6_03 measurements were recorded with the same command and
+workloads on 2026-12-19:
+
+| Version | Case | Iterations | Min (ms) | Median (ms) | Mean (ms) | Max (ms) | Checksum |
+|---|---|---:|---:|---:|---:|---:|---:|
+| a1.0.6_03 | `terrain_chunk_origin` | 12 | 0.899 | 1.033 | 1.012 | 1.164 | `3454659807738996970` |
+| a1.0.6_03 | `terrain_chunk_negative_far` | 12 | 0.859 | 0.936 | 0.945 | 1.045 | `10606639463681622210` |
+| a1.0.6_03 | `terrain_region_4x4_exact` | 6 | 8.837 | 9.079 | 9.343 | 10.046 | `17275614274961202134` |
+| a1.0.6_03 | `cave_chunk_origin` | 6 | 0.928 | 1.039 | 1.024 | 1.114 | `3435006966198772912` |
+| a1.0.6_03 | `terrain_view_radius32_lod16` | 4 | 91.923 | 94.909 | 96.576 | 107.416 | `11024024572366657417` |
+| a1.0.6_03 | `terrain_view_radius32_lod4` | 4 | 1659.223 | 1713.198 | 1712.571 | 1772.900 | `5776497523564180438` |
+| a1.0.6_03 | `populated_chunk_all_stages` | 3 | 7.150 | 7.435 | 7.561 | 8.097 | `16571035251259627478` |
+| a1.0.6_03 | `dungeon_query_radius32` | 2 | 579.623 | 658.414 | 619.018 | 658.414 | `11058528227191926387` |
+| a1.0.6_03 | `ore_tree_query_8x8` | 3 | 74.757 | 75.472 | 75.827 | 77.251 | `7239204532918785488` |
+| a1.0.6_03 | `populated_region_dungeons_trees` | 2 | 73.301 | 78.214 | 75.758 | 78.214 | `12164415973868777712` |
+
 Terrain-only checksums remain identical across the versions. The populated
 checksums diverge for a1.0.6 and a1.0.6_01 as expected because their population
 passes include big trees and cactus. a1.0.6_01 matches a1.0.6 because its
-reference-only changes do not affect generated chunk bytes. Timing differences
-are normal local variance; this file is intended for trend comparisons after
-future version or optimizer changes.
+reference-only changes do not affect generated chunk bytes. a1.0.6_03 matches
+the same generation path. Timing differences are normal local variance; this
+file is intended for trend comparisons after future version or optimizer
+changes.
