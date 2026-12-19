@@ -474,7 +474,8 @@ impl A104TerrainGenerator {
                         | MinecraftVersion::A10801
                         | MinecraftVersion::A109
                         | MinecraftVersion::A1010
-                        | MinecraftVersion::A1011 => {
+                        | MinecraftVersion::A1011
+                        | MinecraftVersion::A1012 => {
                             world.top_solid_or_liquid_height(x, z)
                         }
                     };
