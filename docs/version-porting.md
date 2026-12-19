@@ -1,0 +1,195 @@
+# Procedure for Adding the Next Minecraft Version
+
+This project adds Minecraft versions incrementally. Each version is treated as
+an independent compatibility target, even when it can reuse an existing
+terrain or population implementation.
+
+The local `MinecraftVersions` checkout is a read-only reference. It is used to
+inspect source and run the original compiled classes for differential tests;
+the application repository is the only repository changed by this procedure.
+
+## 1. Create an isolated branch
+
+Start from a clean working tree and create a branch using the project branch
+prefix:
+
+```sh
+git status
+git switch -c codex/<version>-port
+```
+
+Keep the version work on this branch until its tests, benchmarks, and API
+behavior are complete.
+
+## 2. Identify the reference checkout and Java runtime
+
+Find the matching branch in the local `MinecraftVersions` repository. Record
+the exact branch, commit, and location of its compiled classes. Do not assume
+that the newest installed Java is correct: old Minecraft versions generally
+require Java 8, while later versions may require a newer runtime.
+
+The validation scripts use the shared runtime selector:
+
+```sh
+source tools/validate/java_runtime.sh
+select_java_runtime <required-major>
+echo "$JAVA_BIN"
+echo "$JAVAC_BIN"
+```
+
+If the required runtime is missing, install it before writing the validator.
+The validator must select the version explicitly rather than silently using
+whatever `java` happens to be on `PATH`.
+
+## 3. Compare the version before changing Rust code
+
+Inspect the reference implementation for these boundaries:
+
+1. seed parsing and Java random behavior;
+2. terrain density, noise generators, and surface replacement;
+3. cave carving;
+4. population ordering and RNG advancement;
+5. structures and structure placement;
+6. world-level settings such as `snowCovered`; and
+7. block IDs, height limits, and chunk storage layout.
+
+Classify the version as one of the following:
+
+- **fully compatible:** it shares terrain and population behavior;
+- **terrain-compatible:** terrain/caves match, but population or settings
+  differ; or
+- **algorithmically different:** it needs a new generator implementation.
+
+Do not duplicate a generator merely because the version number changed. If
+the reference implementation is unchanged, add tests proving that fact and
+reuse the existing implementation.
+
+## 4. Add compatibility tests first
+
+Before implementation, add a version-specific test or validator. At minimum,
+cover multiple seeds, positive and negative chunk coordinates, a distant
+coordinate, and every relevant world-level flag. Use the original compiled
+classes as the oracle when possible and compare the complete block array, not
+just a rendered surface.
+
+For an unchanged terrain implementation, the test should explicitly guarantee
+that the new version produces the same terrain/cave bytes as the already
+validated version. For a changed population pass, add a separate populated
+comparison so terrain compatibility is not hidden by population differences.
+
+The existing validators are the templates:
+
+```sh
+bash tools/validate_a104.sh /path/to/MinecraftVersions-a1.0.4
+bash tools/validate_a104_population.sh /path/to/MinecraftVersions-a1.0.4
+bash tools/validate_a105.sh /path/to/MinecraftVersions-a1.0.5-reference
+```
+
+Use a temporary adapter under `tools/validate_<version>/` when the original
+classes need a small Java entry point to dump a chunk. The adapter should only
+read the reference classes and write deterministic bytes to stdout.
+
+## 5. Implement the smallest version boundary
+
+Keep shared behavior in shared modules and isolate version-specific behavior
+behind a clear version choice. A version addition should normally touch only
+the relevant algorithm module, the public version dispatch, tests, and the
+viewer option.
+
+Preserve the generation-cost rules:
+
+- no feature overlays means terrain generation only;
+- caves run only for an API/query that requires cave data;
+- population stages run only through the last requested feature, while still
+  advancing RNG exactly when a later requested stage depends on it;
+- structures must never be dropped by visual LOD or feature sampling; and
+- a feature query should generate only the chunks and stages needed for that
+  query.
+
+The Rust API remains the source of truth. The HTTP layer should select the
+version and translate request parameters, not contain generation algorithms.
+Update [`docs/api.md`](api.md) if the new version adds public methods,
+parameters, or result fields.
+
+## 6. Add version and HTTP integration coverage
+
+For every newly selectable version, verify:
+
+- the version is accepted by the Rust-facing dispatch;
+- the HTTP map endpoint selects it correctly;
+- omitted `layers` requests terrain only;
+- each enabled layer returns the expected feature points;
+- exact structure queries remain exact at every supported LOD; and
+- invalid or unknown versions retain the documented fallback behavior.
+
+Run the complete test suite:
+
+```sh
+cargo test
+```
+
+If the browser supports the new version, test the actual local viewer as well:
+select the version, enter a fixed seed, pan across chunk boundaries, change
+zoom/LOD, toggle overlays, and confirm that re-rendering does not leave stale
+features from the previous version.
+
+## 7. Benchmark the version independently
+
+Run the same ten workloads used for the existing version comparison:
+
+```sh
+cargo run --release --bin benchmark_versions
+```
+
+Record the new results in
+[`benchmarks/version-benchmarks.md`](../benchmarks/version-benchmarks.md).
+Keep seeds, chunk ranges, enabled overlays, LOD, and build profile identical
+between versions. Report whether the implementation is shared or version
+specific so a benchmark difference is interpretable.
+
+For meaningful optimization work, also compare at least these two cases:
+
+- terrain-only, with no overlays; and
+- the same range with all supported overlays enabled.
+
+Never report an all-overlay result as the terrain-only result.
+
+## 8. Review, validate, and commit in small units
+
+Before committing:
+
+```sh
+git diff --check
+cargo fmt --all -- --check
+cargo test
+git status
+```
+
+Run the reference differential validator after the Rust tests. Review the diff
+for accidental changes to the reference checkout, generated files, or
+unrelated versions.
+
+Prefer separate commits with descriptive messages, for example:
+
+1. `test: validate <version> against reference`
+2. `feat: add <version> generator dispatch`
+3. `test: cover <version> HTTP and Rust APIs`
+4. `bench: record <version> generation results`
+5. `docs: document <version> support`
+
+After the branch is complete, summarize the reference branch/commit, Java
+runtime, compatibility classification, validators run, benchmark results, and
+any known limitations.
+
+## Definition of done
+
+A version is ready when all of the following are true:
+
+- the source and compiled reference implementation were inspected;
+- the required Java runtime is selected explicitly;
+- terrain and population compatibility is either proven or implemented;
+- exact differential tests pass for representative chunks and flags;
+- Rust and HTTP integration tests pass;
+- the viewer can select the version without stale state;
+- terrain-only and overlay-enabled benchmarks are recorded; and
+- the API and version-porting documentation describe the resulting behavior.
