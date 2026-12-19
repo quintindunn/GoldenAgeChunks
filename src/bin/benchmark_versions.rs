@@ -24,7 +24,13 @@ struct BenchmarkResult {
 
 fn main() {
     let cases = benchmark_cases();
-    let versions = ["a1.0.4", "a1.0.5-2149", "a1.0.6", "a1.0.6_01"];
+    let versions = [
+        "a1.0.4",
+        "a1.0.5-2149",
+        "a1.0.6",
+        "a1.0.6_01",
+        "a1.0.6_03",
+    ];
     let mut results = Vec::with_capacity(cases.len() * versions.len());
 
     for version in versions {
@@ -162,6 +168,9 @@ fn generator_for(version: &str, seed: i64) -> A104TerrainGenerator {
         "a1.0.6" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A106, false),
         "a1.0.6_01" => {
             A104TerrainGenerator::with_version(seed, MinecraftVersion::A10601, false)
+        }
+        "a1.0.6_03" => {
+            A104TerrainGenerator::with_version(seed, MinecraftVersion::A10603, false)
         }
         _ => panic!("unsupported benchmark version: {version}"),
     }

@@ -3,7 +3,13 @@
 use crate::{parse_seed, A104TerrainGenerator, FeatureLayer, MinecraftVersion};
 use std::collections::HashMap;
 
-pub const SUPPORTED_VERSIONS: [&str; 4] = ["a1.0.4", "a1.0.5", "a1.0.6", "a1.0.6_01"];
+pub const SUPPORTED_VERSIONS: [&str; 5] = [
+    "a1.0.4",
+    "a1.0.5",
+    "a1.0.6",
+    "a1.0.6_01",
+    "a1.0.6_03",
+];
 
 pub fn render_map_query(query: &str) -> String {
     let parameters = query_parameters(query);
@@ -120,6 +126,7 @@ fn requested_version(parameters: &HashMap<String, String>) -> &'static str {
         Some("a1.0.4") => SUPPORTED_VERSIONS[0],
         Some("a1.0.6") => SUPPORTED_VERSIONS[2],
         Some("a1.0.6_01") => SUPPORTED_VERSIONS[3],
+        Some("a1.0.6_03") => SUPPORTED_VERSIONS[4],
         _ => SUPPORTED_VERSIONS[0],
     }
 }
@@ -144,6 +151,11 @@ fn generator_for_version(version: &str, seed: i64, snow_covered: bool) -> A104Te
         "a1.0.6_01" => A104TerrainGenerator::with_version(
             seed,
             MinecraftVersion::A10601,
+            snow_covered,
+        ),
+        "a1.0.6_03" => A104TerrainGenerator::with_version(
+            seed,
+            MinecraftVersion::A10603,
             snow_covered,
         ),
         _ => unreachable!("version was normalized before generator creation"),
