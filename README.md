@@ -37,7 +37,20 @@ Run the library tests with:
 cargo test
 ```
 
-The generation API is in `src/lib.rs` and intentionally uses chunk coordinates; the local viewer is a thin presentation layer that translates user-entered world block coordinates before querying it.
+The generation API is re-exported from `src/lib.rs` and intentionally uses chunk coordinates; the local viewer is a thin presentation layer that translates user-entered world block coordinates before querying it.
+
+## Code layout
+
+The generator is split by responsibility so new Minecraft versions and query
+planners can be added without mixing algorithms together:
+
+- `src/types.rs` contains the public chunk, surface, region, and feature types.
+- `src/noise.rs` contains Java-compatible random, trigonometry, and noise code.
+- `src/features.rs` extracts surfaces and classifies requested overlays.
+- `src/population.rs` contains ores, trees, vegetation, liquids, and dungeons.
+- `src/constants.rs`, `src/seed.rs`, and `src/render.rs` contain shared constants,
+  seed parsing, and viewer colors.
+- `src/lib.rs` coordinates the a1.0.4 generation pipeline and owns the public API.
 
 ## Differential validation
 

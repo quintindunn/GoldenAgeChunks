@@ -1,0 +1,375 @@
+//! a1.0.4 population primitives: ores, trees, vegetation, liquids, and dungeons.
+
+use crate::constants::*;
+use crate::features::block_index;
+use crate::noise::{cos_table, sin_table, JavaRandom};
+use std::collections::HashMap;
+
+#[derive(Default)]
+pub(crate) struct PopulationWorld {
+    pub(crate) chunks: HashMap<(i32, i32), Vec<u8>>,
+}
+
+impl PopulationWorld {
+    pub(crate) fn get(&self, x: i32, y: i32, z: i32) -> u8 {
+        if !(0..128).contains(&y) {
+            return 0;
+        }
+        let chunk_x = x.div_euclid(16);
+        let chunk_z = z.div_euclid(16);
+        let blocks = match self.chunks.get(&(chunk_x, chunk_z)) {
+            Some(blocks) => blocks,
+            None => return 0,
+        };
+        block_index(
+            x.rem_euclid(16) as usize,
+            y as usize,
+            z.rem_euclid(16) as usize,
+        )
+        .checked_sub(0)
+        .map(|index| blocks[index])
+        .unwrap_or(0)
+    }
+
+    pub(crate) fn set(&mut self, x: i32, y: i32, z: i32, block: u8) {
+        if !(0..128).contains(&y) {
+            return;
+        }
+        let chunk_x = x.div_euclid(16);
+        let chunk_z = z.div_euclid(16);
+        if let Some(blocks) = self.chunks.get_mut(&(chunk_x, chunk_z)) {
+            let index = block_index(
+                x.rem_euclid(16) as usize,
+                y as usize,
+                z.rem_euclid(16) as usize,
+            );
+            blocks[index] = block;
+        }
+    }
+
+    pub(crate) fn height_value(&self, x: i32, z: i32) -> i32 {
+        for y in (0..128).rev() {
+            if self.get(x, y, z) != BLOCK_AIR {
+                return y + 1;
+            }
+        }
+        0
+    }
+
+    pub(crate) fn is_solid(&self, x: i32, y: i32, z: i32) -> bool {
+        is_solid_block(self.get(x, y, z))
+    }
+
+    pub(crate) fn can_see_sky(&self, x: i32, y: i32, z: i32) -> bool {
+        (y..128).all(|level| !is_opaque_block(self.get(x, level, z)))
+    }
+}
+
+fn is_solid_block(block: u8) -> bool {
+    !matches!(
+        block,
+        BLOCK_AIR
+            | BLOCK_WATER_MOVING
+            | BLOCK_WATER_STILL
+            | BLOCK_LAVA_MOVING
+            | 11
+            | 31
+            | BLOCK_YELLOW_FLOWER
+            | BLOCK_RED_FLOWER
+            | BLOCK_BROWN_MUSHROOM
+            | BLOCK_RED_MUSHROOM
+            | 50
+            | 51
+            | 55
+            | 59
+            | 63
+            | 64
+            | 68
+            | 69
+            | 75
+            | 76
+            | 77
+            | 78
+    )
+}
+
+fn is_opaque_block(block: u8) -> bool {
+    is_solid_block(block)
+        && !matches!(
+            block,
+            BLOCK_LEAVES | BLOCK_ICE | BLOCK_CHEST | BLOCK_MOB_SPAWNER
+        )
+}
+
+pub(crate) fn generate_minable(
+    world: &mut PopulationWorld,
+    random: &mut JavaRandom,
+    x: i32,
+    y: i32,
+    z: i32,
+    block: u8,
+    count: i32,
+) {
+    let angle = random.next_float() * std::f32::consts::PI;
+    let sin = sin_table(angle);
+    let cos = cos_table(angle);
+    let x0 = (x + 8) as f32 + sin * count as f32 / 8.0;
+    let x1 = (x + 8) as f32 - sin * count as f32 / 8.0;
+    let z0 = (z + 8) as f32 + cos * count as f32 / 8.0;
+    let z1 = (z + 8) as f32 - cos * count as f32 / 8.0;
+    let y0 = (y + random.next_int(3) + 2) as f64;
+    let y1 = (y + random.next_int(3) + 2) as f64;
+    for step in 0..=count {
+        let t = step as f64 / count as f64;
+        let center_x = x0 as f64 + (x1 as f64 - x0 as f64) * t;
+        let center_y = y0 + (y1 - y0) * t;
+        let center_z = z0 as f64 + (z1 as f64 - z0 as f64) * t;
+        let random_radius = random.next_double() * count as f64 / 16.0;
+        let radius_x = (sin_table(step as f32 * std::f32::consts::PI / count as f32) + 1.0) as f64
+            * random_radius
+            + 1.0;
+        let radius_y = radius_x;
+        let min_x = (center_x - radius_x / 2.0) as i32;
+        let max_x = (center_x + radius_x / 2.0) as i32;
+        let min_y = (center_y - radius_y / 2.0) as i32;
+        let max_y = (center_y + radius_y / 2.0) as i32;
+        let min_z = (center_z - radius_x / 2.0) as i32;
+        let max_z = (center_z + radius_x / 2.0) as i32;
+        for block_x in min_x..=max_x {
+            for block_y in min_y..=max_y {
+                for block_z in min_z..=max_z {
+                    let nx = (block_x as f64 + 0.5 - center_x) / (radius_x / 2.0);
+                    let ny = (block_y as f64 + 0.5 - center_y) / (radius_y / 2.0);
+                    let nz = (block_z as f64 + 0.5 - center_z) / (radius_x / 2.0);
+                    if nx * nx + ny * ny + nz * nz < 1.0
+                        && world.get(block_x, block_y, block_z) == BLOCK_STONE
+                    {
+                        world.set(block_x, block_y, block_z, block);
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn generate_liquid(
+    world: &mut PopulationWorld,
+    _random: &mut JavaRandom,
+    x: i32,
+    y: i32,
+    z: i32,
+    liquid: u8,
+) {
+    if world.get(x, y + 1, z) != BLOCK_STONE
+        || world.get(x, y - 1, z) != BLOCK_STONE
+        || (world.get(x, y, z) != BLOCK_AIR && world.get(x, y, z) != BLOCK_STONE)
+    {
+        return;
+    }
+    let stone_neighbors = [(x - 1, y, z), (x + 1, y, z), (x, y, z - 1), (x, y, z + 1)]
+        .into_iter()
+        .filter(|&(x, y, z)| world.get(x, y, z) == BLOCK_STONE)
+        .count();
+    let air_neighbors = [(x - 1, y, z), (x + 1, y, z), (x, y, z - 1), (x, y, z + 1)]
+        .into_iter()
+        .filter(|&(x, y, z)| world.get(x, y, z) == BLOCK_AIR)
+        .count();
+    if stone_neighbors == 3 && air_neighbors == 1 {
+        world.set(x, y, z, liquid);
+    }
+}
+
+pub(crate) fn generate_flower(
+    world: &mut PopulationWorld,
+    random: &mut JavaRandom,
+    x: i32,
+    y: i32,
+    z: i32,
+    flower: u8,
+) {
+    for _ in 0..64 {
+        let px = x + random.next_int(8) - random.next_int(8);
+        let py = y + random.next_int(4) - random.next_int(4);
+        let pz = z + random.next_int(8) - random.next_int(8);
+        let ground = world.get(px, py - 1, pz);
+        let can_stay = if flower == BLOCK_BROWN_MUSHROOM || flower == BLOCK_RED_MUSHROOM {
+            is_opaque_block(ground) && !world.can_see_sky(px, py, pz)
+        } else {
+            (ground == BLOCK_GRASS || ground == BLOCK_DIRT) && world.can_see_sky(px, py, pz)
+        };
+        if world.get(px, py, pz) == BLOCK_AIR && can_stay {
+            world.set(px, py, pz, flower);
+        }
+    }
+}
+
+pub(crate) fn generate_tree(
+    world: &mut PopulationWorld,
+    random: &mut JavaRandom,
+    x: i32,
+    y: i32,
+    z: i32,
+) {
+    let height = random.next_int(3) + 4;
+    if y < 1 || y + height + 1 > 128 {
+        return;
+    }
+    for level in y..=y + 1 + height {
+        let radius = if level == y {
+            0
+        } else if level >= y + 1 + height - 2 {
+            2
+        } else {
+            1
+        };
+        for px in (x - radius)..=(x + radius) {
+            for pz in (z - radius)..=(z + radius) {
+                if !world.get(px, level, pz).eq(&BLOCK_AIR)
+                    && world.get(px, level, pz) != BLOCK_LEAVES
+                {
+                    return;
+                }
+            }
+        }
+    }
+    let ground = world.get(x, y - 1, z);
+    if ground != BLOCK_GRASS && ground != BLOCK_DIRT || y >= 127 - height {
+        return;
+    }
+    world.set(x, y - 1, z, BLOCK_DIRT);
+    for level in (y - 3 + height)..=y + height {
+        let offset = level - (y + height);
+        let radius = 1 - offset / 2;
+        for px in (x - radius)..=(x + radius) {
+            let dx = px - x;
+            for pz in (z - radius)..=(z + radius) {
+                let dz = pz - z;
+                let edge = dx.abs() != radius || dz.abs() != radius;
+                if (edge || (random.next_int(2) != 0 && offset != 0))
+                    && !is_opaque_block(world.get(px, level, pz))
+                {
+                    world.set(px, level, pz, BLOCK_LEAVES);
+                }
+            }
+        }
+    }
+    for level in 0..height {
+        let block = world.get(x, y + level, z);
+        if block == BLOCK_AIR || block == BLOCK_LEAVES {
+            world.set(x, y + level, z, BLOCK_WOOD);
+        }
+    }
+}
+
+pub(crate) fn generate_dungeon(
+    world: &mut PopulationWorld,
+    random: &mut JavaRandom,
+    x: i32,
+    y: i32,
+    z: i32,
+) -> bool {
+    let radius_x = random.next_int(2) + 2;
+    let radius_z = random.next_int(2) + 2;
+    let mut openings = 0;
+    for px in (x - radius_x - 1)..=(x + radius_x + 1) {
+        for py in (y - 1)..=(y + 4) {
+            for pz in (z - radius_z - 1)..=(z + radius_z + 1) {
+                let block = world.get(px, py, pz);
+                if py == y - 1 && !is_solid_block(block) || py == y + 4 && !is_solid_block(block) {
+                    return false;
+                }
+                if (px == x - radius_x - 1
+                    || px == x + radius_x + 1
+                    || pz == z - radius_z - 1
+                    || pz == z + radius_z + 1)
+                    && py == y
+                    && block == BLOCK_AIR
+                    && world.get(px, py + 1, pz) == BLOCK_AIR
+                {
+                    openings += 1;
+                }
+            }
+        }
+    }
+    if !(1..=5).contains(&openings) {
+        return false;
+    }
+    for px in (x - radius_x - 1)..=(x + radius_x + 1) {
+        for py in (y - 1..=y + 3).rev() {
+            for pz in (z - radius_z - 1)..=(z + radius_z + 1) {
+                let interior = px != x - radius_x - 1
+                    && py != y - 1
+                    && pz != z - radius_z - 1
+                    && px != x + radius_x + 1
+                    && py != y + 4
+                    && pz != z + radius_z + 1;
+                if interior {
+                    world.set(px, py, pz, BLOCK_AIR);
+                } else if py >= 0 && !world.is_solid(px, py - 1, pz) {
+                    world.set(px, py, pz, BLOCK_AIR);
+                } else if world.is_solid(px, py, pz) {
+                    world.set(
+                        px,
+                        py,
+                        pz,
+                        if py == y - 1 && random.next_int(4) != 0 {
+                            BLOCK_MOSSY_COBBLESTONE
+                        } else {
+                            BLOCK_COBBLESTONE
+                        },
+                    );
+                }
+            }
+        }
+    }
+    for _ in 0..2 {
+        'chest_attempts: for _ in 0..3 {
+            let chest_x = x + random.next_int(radius_x * 2 + 1) - radius_x;
+            let chest_z = z + random.next_int(radius_z * 2 + 1) - radius_z;
+            if world.get(chest_x, y, chest_z) == BLOCK_AIR {
+                let adjacent = [
+                    world.is_solid(chest_x - 1, y, chest_z),
+                    world.is_solid(chest_x + 1, y, chest_z),
+                    world.is_solid(chest_x, y, chest_z - 1),
+                    world.is_solid(chest_x, y, chest_z + 1),
+                ]
+                .into_iter()
+                .filter(|solid| *solid)
+                .count();
+                if adjacent == 1 {
+                    world.set(chest_x, y, chest_z, BLOCK_CHEST);
+                    for _ in 0..8 {
+                        let loot = random.next_int(11);
+                        let has_item = match loot {
+                            0 | 2 | 6 => true,
+                            1 | 3 | 4 | 5 | 8 => {
+                                if matches!(loot, 1 | 3 | 4 | 5 | 8) {
+                                    if loot == 8 {
+                                        random.next_int(2) == 0
+                                    } else {
+                                        random.next_int(4);
+                                        true
+                                    }
+                                } else {
+                                    true
+                                }
+                            }
+                            7 => random.next_int(100) == 0,
+                            _ => false,
+                        };
+                        if has_item {
+                            if matches!(loot, 1 | 3 | 4 | 5 | 8) && loot == 8 {
+                                random.next_int(4);
+                            }
+                            random.next_int(27);
+                        }
+                    }
+                    break 'chest_attempts;
+                }
+            }
+        }
+    }
+    world.set(x, y, z, BLOCK_MOB_SPAWNER);
+    random.next_int(4);
+    true
+}
