@@ -4,8 +4,9 @@ use crate::constants::*;
 use crate::features::{chunk_seed, collect_feature_points, surface_from_blocks};
 use crate::noise::{JavaRandom, NoiseBuffers, NoiseGeneratorOctaves};
 use crate::population::{
-    generate_cactus, generate_dungeon, generate_flower, generate_liquid, generate_minable,
-    generate_tree, skip_minable, PopulationStage, PopulationWorld,
+    generate_cactus, generate_clay, generate_dungeon, generate_flower, generate_liquid,
+    generate_minable, generate_reeds, generate_tree, skip_clay, skip_minable, skip_reeds,
+    PopulationStage, PopulationWorld,
 };
 use crate::types::*;
 use crate::big_tree::BigTree;
@@ -302,6 +303,22 @@ impl A104TerrainGenerator {
             return;
         }
 
+        if self.version.uses_a1011_population() {
+            for _ in 0..10 {
+                let x = origin_x + self.rand.next_int(16);
+                let y = self.rand.next_int(128);
+                let z = origin_z + self.rand.next_int(16);
+                if stage >= PopulationStage::Clay {
+                    generate_clay(world, &mut self.rand, x, y, z, 32);
+                } else {
+                    skip_clay(world, &mut self.rand, x, y, z);
+                }
+            }
+        }
+        if stage == PopulationStage::Clay {
+            return;
+        }
+
         let generate_ores = stage >= PopulationStage::Ores;
         for _ in 0..20 {
             let (x, y, z) = self.next_population_position(origin_x, origin_z, 0, 128, 0);
@@ -405,14 +422,29 @@ impl A104TerrainGenerator {
             let (x, y, z) = self.next_population_position(origin_x, origin_z, 8, 128, 8);
             generate_flower(world, &mut self.rand, x, y, z, BLOCK_RED_MUSHROOM);
         }
+        if stage == PopulationStage::Vegetation {
+            return;
+        }
+        if self.version.uses_a1011_population() {
+            for _ in 0..10 {
+                let x = origin_x + self.rand.next_int(16) + 8;
+                let y = self.rand.next_int(128);
+                let z = origin_z + self.rand.next_int(16) + 8;
+                if stage >= PopulationStage::Reeds {
+                    generate_reeds(world, &mut self.rand, x, y, z);
+                } else {
+                    skip_reeds(world, &mut self.rand, x, y, z);
+                }
+            }
+        }
+        if stage == PopulationStage::Reeds {
+            return;
+        }
         if self.version.uses_a106_population() {
             let x = origin_x + self.rand.next_int(16) + 8;
             let y = self.rand.next_int(128);
             let z = origin_z + self.rand.next_int(16) + 8;
             generate_cactus(world, &mut self.rand, x, y, z);
-        }
-        if stage == PopulationStage::Vegetation {
-            return;
         }
         for _ in 0..50 {
             let x = origin_x + self.rand.next_int(16) + 8;
@@ -441,7 +473,8 @@ impl A104TerrainGenerator {
                         | MinecraftVersion::A107
                         | MinecraftVersion::A10801
                         | MinecraftVersion::A109
-                        | MinecraftVersion::A1010 => {
+                        | MinecraftVersion::A1010
+                        | MinecraftVersion::A1011 => {
                             world.top_solid_or_liquid_height(x, z)
                         }
                     };

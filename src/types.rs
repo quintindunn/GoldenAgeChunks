@@ -14,6 +14,7 @@ pub enum MinecraftVersion {
     A10801,
     A109,
     A1010,
+    A1011,
 }
 
 impl MinecraftVersion {
@@ -28,6 +29,7 @@ impl MinecraftVersion {
             Self::A10801 => "a1.0.8_01",
             Self::A109 => "a1.0.9",
             Self::A1010 => "a1.0.10",
+            Self::A1011 => "a1.0.11",
         }
     }
 
@@ -41,7 +43,12 @@ impl MinecraftVersion {
                 | Self::A10801
                 | Self::A109
                 | Self::A1010
+                | Self::A1011
         )
+    }
+
+    pub(crate) fn uses_a1011_population(self) -> bool {
+        matches!(self, Self::A1011)
     }
 }
 
@@ -84,15 +91,19 @@ pub enum FeatureLayer {
     Vegetation,
     Dungeons,
     Liquids,
+    Clay,
+    Reeds,
 }
 
 impl FeatureLayer {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Ores,
         Self::Trees,
         Self::Vegetation,
         Self::Dungeons,
         Self::Liquids,
+        Self::Clay,
+        Self::Reeds,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -102,6 +113,8 @@ impl FeatureLayer {
             Self::Vegetation => "vegetation",
             Self::Dungeons => "dungeons",
             Self::Liquids => "liquids",
+            Self::Clay => "clay",
+            Self::Reeds => "reeds",
         }
     }
 
@@ -112,6 +125,8 @@ impl FeatureLayer {
             "vegetation" => Some(Self::Vegetation),
             "dungeons" => Some(Self::Dungeons),
             "liquids" => Some(Self::Liquids),
+            "clay" => Some(Self::Clay),
+            "reeds" => Some(Self::Reeds),
             _ => None,
         }
     }

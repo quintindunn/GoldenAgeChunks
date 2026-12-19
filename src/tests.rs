@@ -239,9 +239,11 @@ fn dungeon_queries_match_full_population_surface_state() {
 fn staged_population_matches_full_generation_for_requested_layers() {
     let cases = [
         (PopulationStage::Dungeons, FeatureLayer::Dungeons),
+        (PopulationStage::Clay, FeatureLayer::Clay),
         (PopulationStage::Ores, FeatureLayer::Ores),
         (PopulationStage::Trees, FeatureLayer::Trees),
         (PopulationStage::Vegetation, FeatureLayer::Vegetation),
+        (PopulationStage::Reeds, FeatureLayer::Reeds),
         (PopulationStage::Liquids, FeatureLayer::Liquids),
     ];
 

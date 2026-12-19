@@ -24,6 +24,8 @@ fn color_for_block(block_id: u8) -> (u8, u8, u8) {
         BLOCK_RED_FLOWER => (190, 50, 45),
         BLOCK_BROWN_MUSHROOM => (110, 74, 47),
         BLOCK_RED_MUSHROOM => (195, 55, 45),
+        BLOCK_CLAY => (160, 168, 178),
+        BLOCK_REED => (93, 174, 67),
         78 => (239, 239, 239),
         _ => (20, 20, 20),
     }

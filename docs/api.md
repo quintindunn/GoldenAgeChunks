@@ -16,7 +16,9 @@ generation path.
 a1.0.9 adds client/network/entity changes only and shares the same generation
 path.
 a1.0.10 adds client/UI/network/entity changes only and shares the same
-generation path.
+generation path. a1.0.11 adds ten clay-generation attempts before ores and ten
+reed-generation attempts after vegetation; those passes are available through
+the `Clay` and `Reeds` feature layers.
 
 ## Rust API
 
@@ -64,7 +66,7 @@ version; terrain-only methods remain shared where the reference versions have
 identical terrain code.
 
 Supported version values are `MinecraftVersion::A104`, `A105`, `A106`,
-`A10601`, `A10603`, `A107`, `A10801`, `A109`, and `A1010`.
+`A10601`, `A10603`, `A107`, `A10801`, `A109`, `A1010`, and `A1011`.
 
 ### Chunk generation
 
@@ -132,6 +134,8 @@ FeatureLayer::Trees
 FeatureLayer::Vegetation
 FeatureLayer::Dungeons
 FeatureLayer::Liquids
+FeatureLayer::Clay
+FeatureLayer::Reeds
 ```
 
 ```rust
@@ -179,7 +183,7 @@ The HTTP server is intentionally local and is not an external service.
 | Parameter | Default | Meaning |
 |---|---:|---|
 | `seed` | `0` | Numeric or text world seed. |
-| `version` | `a1.0.4` | `a1.0.4`, `a1.0.5`, `a1.0.6`, `a1.0.6_01`, `a1.0.6_03`, `a1.0.7`, `a1.0.8_01`, `a1.0.9`, `a1.0.10`, or alias `a1.0.5-2149`. Unknown values fall back to `a1.0.4`. |
+| `version` | `a1.0.4` | `a1.0.4`, `a1.0.5`, `a1.0.6`, `a1.0.6_01`, `a1.0.6_03`, `a1.0.7`, `a1.0.8_01`, `a1.0.9`, `a1.0.10`, `a1.0.11`, or alias `a1.0.5-2149`. Unknown values fall back to `a1.0.4`. |
 | `x` | `0` | Center chunk X coordinate. |
 | `z` | `0` | Center chunk Z coordinate. |
 | `radius` | `4` | Half-width/half-depth in chunks; clamped to `1..256`. The result is `2 * radius` chunks wide and deep. |
@@ -237,6 +241,9 @@ terrain or population bytes.
 `a1.0.10` is selectable and shares the verified generation implementation;
 its reference changes are limited to client/UI/network/entity code and do not
 alter terrain or population bytes.
+
+`a1.0.11` is selectable and adds the verified clay and reed population passes.
+Its terrain and cave generation remains shared with a1.0.10.
 
 The response has this shape:
 
