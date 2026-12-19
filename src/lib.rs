@@ -553,6 +553,24 @@ impl A104TerrainGenerator {
     ) -> (SurfaceRegion, FeatureRegion) {
         let width_chunks = width_chunks.clamp(1, 64);
         let depth_chunks = depth_chunks.clamp(1, 64);
+
+        // A plain surface map does not need population at all. In particular,
+        // do not run trees, ores, flowers, dungeons, or springs just to return
+        // an empty overlay array. Snow is part of the populated surface pass,
+        // so it remains an explicit reason to take the slower path.
+        if layers.is_empty() && !self.snow_covered {
+            return (
+                self.generate_region(min_chunk_x, min_chunk_z, width_chunks, depth_chunks),
+                FeatureRegion {
+                    min_chunk_x,
+                    min_chunk_z,
+                    width_chunks,
+                    depth_chunks,
+                    points: Vec::new(),
+                },
+            );
+        }
+
         let world =
             self.generate_populated_world(min_chunk_x, min_chunk_z, width_chunks, depth_chunks);
         let mut cells = Vec::with_capacity(
@@ -2218,5 +2236,15 @@ mod tests {
             }
         }
         assert_eq!(region.cells, expected);
+    }
+
+    #[test]
+    fn empty_overlay_region_uses_terrain_only() {
+        let mut optimized_generator = A104TerrainGenerator::new(12345);
+        let (optimized, features) =
+            optimized_generator.generate_populated_region_with_features(-2, 3, 2, 2, &[]);
+        let mut terrain_generator = A104TerrainGenerator::new(12345);
+        assert_eq!(optimized, terrain_generator.generate_region(-2, 3, 2, 2));
+        assert!(features.points.is_empty());
     }
 }
