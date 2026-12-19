@@ -18,7 +18,9 @@ path.
 a1.0.10 adds client/UI/network/entity changes only and shares the same
 generation path. a1.0.11 adds ten clay-generation attempts before ores and ten
 reed-generation attempts after vegetation; those passes are available through
-the `Clay` and `Reeds` feature layers.
+the `Clay` and `Reeds` feature layers. a1.0.15 keeps the same terrain and
+population ordering but increases dungeon attempts from four to eight per
+population origin.
 
 ## Rust API
 
@@ -67,7 +69,7 @@ identical terrain code.
 
 Supported version values are `MinecraftVersion::A104`, `A105`, `A106`,
 `A10601`, `A10603`, `A107`, `A10801`, `A109`, `A1010`, `A1011`, `A1012`, and
-`A1013`.
+`A1013`, and `A1015`.
 
 ### Chunk generation
 
@@ -184,7 +186,7 @@ The HTTP server is intentionally local and is not an external service.
 | Parameter | Default | Meaning |
 |---|---:|---|
 | `seed` | `0` | Numeric or text world seed. |
-| `version` | `a1.0.4` | `a1.0.4`, `a1.0.5`, `a1.0.6`, `a1.0.6_01`, `a1.0.6_03`, `a1.0.7`, `a1.0.8_01`, `a1.0.9`, `a1.0.10`, `a1.0.11`, `a1.0.12`, `a1.0.13`, or alias `a1.0.5-2149`. Unknown values fall back to `a1.0.4`. |
+| `version` | `a1.0.4` | `a1.0.4`, `a1.0.5`, `a1.0.6`, `a1.0.6_01`, `a1.0.6_03`, `a1.0.7`, `a1.0.8_01`, `a1.0.9`, `a1.0.10`, `a1.0.11`, `a1.0.12`, `a1.0.13`, `a1.0.15`, or alias `a1.0.5-2149`. Unknown values fall back to `a1.0.4`. |
 | `x` | `0` | Center chunk X coordinate. |
 | `z` | `0` | Center chunk Z coordinate. |
 | `radius` | `4` | Half-width/half-depth in chunks; clamped to `1..256`. The result is `2 * radius` chunks wide and deep. |
@@ -253,6 +255,11 @@ population implementation; its reference changes are client/entity/API-only.
 population implementation; its reference changes are client/network/session
 lock-only. Its dedicated validator compares terrain-only and populated chunks
 against the compiled a1.0.13 reference using Java 8.
+
+`a1.0.15` is selectable and shares the verified a1.0.13 terrain, cave, and
+non-dungeon population implementation. Its population pass makes eight dungeon
+attempts instead of four; `tools/validate_a1015.sh` compares complete terrain
+and populated chunk bytes against the compiled reference using Java 8.
 
 The response has this shape:
 

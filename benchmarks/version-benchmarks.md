@@ -217,3 +217,21 @@ reference comparison found only client/network/session-lock changes.
 | a1.0.13 | `dungeon_query_radius32` | 2 | 629.686 | 833.753 | 731.720 | 833.753 | `11058528227191926387` |
 | a1.0.13 | `ore_tree_query_8x8` | 3 | 94.494 | 97.890 | 104.279 | 120.453 | `8992717877670345924` |
 | a1.0.13 | `populated_region_dungeons_trees` | 2 | 88.172 | 100.409 | 94.290 | 100.409 | `2711112124613079402` |
+
+The following a1.0.15 measurements were recorded with the same command and
+workloads on 2026-12-19. Terrain-only checksums remain identical to a1.0.13;
+population checksums diverge because the reference doubles dungeon attempts,
+which advances the shared population RNG.
+
+| Version | Case | Iterations | Min (ms) | Median (ms) | Mean (ms) | Max (ms) | Checksum |
+|---|---|---:|---:|---:|---:|---:|---:|
+| a1.0.15 | `terrain_chunk_origin` | 12 | 0.931 | 0.972 | 0.996 | 1.251 | `3454659807738996970` |
+| a1.0.15 | `terrain_chunk_negative_far` | 12 | 0.872 | 0.982 | 0.990 | 1.276 | `10606639463681622210` |
+| a1.0.15 | `terrain_region_4x4_exact` | 6 | 9.258 | 9.531 | 9.597 | 10.120 | `17275614274961202134` |
+| a1.0.15 | `cave_chunk_origin` | 6 | 1.016 | 1.085 | 1.078 | 1.163 | `3435006966198772912` |
+| a1.0.15 | `terrain_view_radius32_lod16` | 4 | 88.947 | 104.200 | 101.734 | 120.658 | `11024024572366657417` |
+| a1.0.15 | `terrain_view_radius32_lod4` | 4 | 1593.560 | 1653.873 | 1655.728 | 1768.617 | `5776497523564180438` |
+| a1.0.15 | `populated_chunk_all_stages` | 3 | 7.445 | 7.941 | 7.844 | 8.146 | `17121338238221342081` |
+| a1.0.15 | `dungeon_query_radius32` | 2 | 668.066 | 691.095 | 679.580 | 691.095 | `17061997315275481356` |
+| a1.0.15 | `ore_tree_query_8x8` | 3 | 74.161 | 74.550 | 74.905 | 76.003 | `16017645458475934859` |
+| a1.0.15 | `populated_region_dungeons_trees` | 2 | 75.007 | 75.230 | 75.118 | 75.230 | `4489338959260836828` |

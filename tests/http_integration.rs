@@ -153,7 +153,8 @@ fn a105_version_is_selectable_and_keeps_verified_terrain_output() {
             "a1.0.10",
             "a1.0.11",
             "a1.0.12",
-            "a1.0.13"
+            "a1.0.13",
+            "a1.0.15"
         ]
     );
     let a104 = render_map_query(
@@ -211,7 +212,8 @@ fn a10601_version_is_selectable_and_keeps_a106_generation() {
             "a1.0.10",
             "a1.0.11",
             "a1.0.12",
-            "a1.0.13"
+            "a1.0.13",
+            "a1.0.15"
         ]
     );
     let a106 = render_map_query(
@@ -368,4 +370,31 @@ fn a1013_version_matches_a1012_generation() {
         let a1013 = render_features_query(&format!("version=a1.0.13&{query}"));
         assert_eq!(a1013, a1012, "feature query {query}");
     }
+}
+
+#[test]
+fn a1015_version_keeps_terrain_but_changes_population_rng_after_dungeons() {
+    let a1013 = render_map_query(
+        "version=a1.0.13&seed=12345&x=0&z=0&radius=2&layers=&lod=4&feature_stride=4",
+    );
+    let a1015 = render_map_query(
+        "version=a1.0.15&seed=12345&x=0&z=0&radius=2&layers=&lod=4&feature_stride=4",
+    );
+    assert_eq!(a1015, a1013);
+
+    let a1013_features = render_features_query(
+        "version=a1.0.13&seed=12345&x=0&z=0&radius=16&layers=trees,vegetation,clay,reeds&feature_stride=1",
+    );
+    let a1015_features = render_features_query(
+        "version=a1.0.15&seed=12345&x=0&z=0&radius=16&layers=trees,vegetation,clay,reeds&feature_stride=1",
+    );
+    assert_ne!(a1015_features, a1013_features);
+
+    let a1013_dungeons = render_features_query(
+        "version=a1.0.13&seed=0&x=0&z=0&radius=32&layers=dungeons&feature_stride=1",
+    );
+    let a1015_dungeons = render_features_query(
+        "version=a1.0.15&seed=0&x=0&z=0&radius=32&layers=dungeons&feature_stride=1",
+    );
+    assert_ne!(a1015_dungeons, a1013_dungeons);
 }
