@@ -66,7 +66,8 @@ version; terrain-only methods remain shared where the reference versions have
 identical terrain code.
 
 Supported version values are `MinecraftVersion::A104`, `A105`, `A106`,
-`A10601`, `A10603`, `A107`, `A10801`, `A109`, `A1010`, `A1011`, and `A1012`.
+`A10601`, `A10603`, `A107`, `A10801`, `A109`, `A1010`, `A1011`, `A1012`, and
+`A1013`.
 
 ### Chunk generation
 
@@ -183,7 +184,7 @@ The HTTP server is intentionally local and is not an external service.
 | Parameter | Default | Meaning |
 |---|---:|---|
 | `seed` | `0` | Numeric or text world seed. |
-| `version` | `a1.0.4` | `a1.0.4`, `a1.0.5`, `a1.0.6`, `a1.0.6_01`, `a1.0.6_03`, `a1.0.7`, `a1.0.8_01`, `a1.0.9`, `a1.0.10`, `a1.0.11`, `a1.0.12`, or alias `a1.0.5-2149`. Unknown values fall back to `a1.0.4`. |
+| `version` | `a1.0.4` | `a1.0.4`, `a1.0.5`, `a1.0.6`, `a1.0.6_01`, `a1.0.6_03`, `a1.0.7`, `a1.0.8_01`, `a1.0.9`, `a1.0.10`, `a1.0.11`, `a1.0.12`, `a1.0.13`, or alias `a1.0.5-2149`. Unknown values fall back to `a1.0.4`. |
 | `x` | `0` | Center chunk X coordinate. |
 | `z` | `0` | Center chunk Z coordinate. |
 | `radius` | `4` | Half-width/half-depth in chunks; clamped to `1..256`. The result is `2 * radius` chunks wide and deep. |
@@ -247,6 +248,11 @@ Its terrain and cave generation remains shared with a1.0.10.
 
 `a1.0.12` is selectable and shares the verified a1.0.11 terrain, cave, and
 population implementation; its reference changes are client/entity/API-only.
+
+`a1.0.13` is selectable and shares the verified a1.0.12 terrain, cave, and
+population implementation; its reference changes are client/network/session
+lock-only. Its dedicated validator compares terrain-only and populated chunks
+against the compiled a1.0.13 reference using Java 8.
 
 The response has this shape:
 
