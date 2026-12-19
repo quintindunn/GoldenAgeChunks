@@ -29,10 +29,13 @@
     .group:first-of-type { border-top: 0; padding-top: 0; }
     .check { display: flex; gap: 8px; align-items: center; padding: 6px 0; color: #c7d0da; font-size: 13px; }
     .check input { width: auto; }
+    .check.feature-disabled { color: #687482; }
+    .check.feature-disabled input { cursor: not-allowed; }
     #status { color: #9ca9b7; font-size: 12px; line-height: 1.5; }
     .legend { display: grid; grid-template-columns: 12px 1fr; gap: 7px 8px; align-items: center; font-size: 12px; color: #b9c2cc; }
     .swatch { width: 12px; height: 12px; border-radius: 3px; }
     .hint { color: #7f8b98; font-size: 11px; line-height: 1.45; }
+    .feature-sampling-hint { margin-top: 4px; color: #a28e67; }
     @media (max-width: 800px) { main { grid-template-columns: 1fr; } aside { display: none; } header { align-items: flex-start; flex-direction: column; gap: 8px; } }
   </style>
 </head>
@@ -69,6 +72,7 @@
         <label class="check"><input class="feature-layer" data-layer="liquids" type="checkbox"> Liquid springs</label>
         <label class="check"><input class="feature-layer" data-layer="clay" type="checkbox"> Clay deposits</label>
         <label class="check"><input class="feature-layer" data-layer="reeds" type="checkbox"> Reeds</label>
+        <div id="feature-sampling-hint" class="hint feature-sampling-hint" hidden>Feature overlays are disabled while zoomed out; zoom in for exact results.</div>
       </div>
       <div class="group">
         <div id="status">Enter a seed and generate a map.</div>
@@ -98,7 +102,9 @@
     const gridInput = document.getElementById('grid');
     const shadeInput = document.getElementById('shade');
     const snowInput = document.getElementById('snow');
+    const featureSamplingHint = document.getElementById('feature-sampling-hint');
     const featureInputs = [...document.querySelectorAll('.feature-layer')];
+    const sampledFeatureLayers = new Set(['ores', 'trees', 'vegetation', 'liquids', 'clay', 'reeds']);
     let region = null;
     let cellBlocks = new Uint8Array();
     let cellHeights = new Uint8Array();
@@ -174,8 +180,10 @@
       canvas.width = Math.floor(canvas.clientWidth * scale);
       canvas.height = Math.floor(canvas.clientHeight * scale);
       context.setTransform(scale, 0, 0, scale, 0, 0);
+      const featureAvailabilityChanged = updateFeatureAvailability();
       draw();
-      scheduleRegionCheck();
+      if (featureAvailabilityChanged && region) loadRegion('Updating feature detail for this zoom…');
+      else scheduleRegionCheck();
     }
 
     const blockColors = {
@@ -204,7 +212,7 @@
     }
 
     function selectedFeatureLayers() {
-      return featureInputs.filter(input => input.checked).map(input => input.dataset.layer);
+      return featureInputs.filter(input => input.checked && !input.disabled).map(input => input.dataset.layer);
     }
 
     function decodeSurface(region) {
@@ -361,6 +369,25 @@
       return Math.max(1, Math.min(256, Math.ceil(halfScreenChunks * 3) + 3));
     }
 
+    function featureStrideForRadius(radius) {
+      return radius >= 24 ? 16 : radius >= 16 ? 8 : 1;
+    }
+
+    function updateFeatureAvailability() {
+      const sampled = featureStrideForRadius(requiredRadius()) > 1;
+      let changed = false;
+      for (const input of featureInputs) {
+        if (!sampledFeatureLayers.has(input.dataset.layer)) continue;
+        if (input.disabled !== sampled) {
+          input.disabled = sampled;
+          changed = true;
+        }
+        input.closest('label')?.classList.toggle('feature-disabled', sampled);
+      }
+      featureSamplingHint.hidden = !sampled;
+      return changed;
+    }
+
     function regionHasViewportBuffer() {
       if (!region) return false;
       const bounds = visibleBounds();
@@ -402,7 +429,7 @@
       const selected = selectedFeatureLayers();
       const lod = lodForZoom();
       requestedLod = lod;
-      const featureStride = radius >= 24 ? 16 : radius >= 16 ? 8 : 1;
+      const featureStride = featureStrideForRadius(radius);
       const combinedFeatures = lod === 1;
       const query = new URLSearchParams({ version: versionInput.value, seed: seedInput.value, x: chunkX, z: chunkZ, radius, snow: snowInput.checked ? '1' : '0', layers: combinedFeatures ? selected.join(',') : '', lod, feature_stride: featureStride });
       status.textContent = message;
@@ -510,8 +537,9 @@
       viewCenterX += (event.offsetX - canvas.clientWidth / 2) * factor / zoom;
       viewCenterZ += (event.offsetY - canvas.clientHeight / 2) * factor / zoom;
       updateCenterInputsFromView();
+      const featureAvailabilityChanged = updateFeatureAvailability();
       draw();
-      if (lodNeedsReload()) {
+      if (lodNeedsReload() || featureAvailabilityChanged) {
         loadRegion(`Loading ${lodForZoom()}× terrain detail…`);
       } else {
         scheduleRegionCheck();
