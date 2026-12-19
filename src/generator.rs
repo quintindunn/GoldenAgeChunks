@@ -128,7 +128,7 @@ impl A104TerrainGenerator {
         let coordinates = ((min_chunk_x - 1)..=max_chunk_x)
             .flat_map(|x| ((min_chunk_z - 1)..=max_chunk_z).map(move |z| (x, z)))
             .collect::<Vec<_>>();
-        for (x, z, blocks) in self.generate_chunks_parallel(coordinates, true) {
+        for (x, z, blocks) in self.generate_chunks_parallel(coordinates, true, 8) {
             world.insert_chunk(x, z, blocks);
         }
 
@@ -146,20 +146,20 @@ impl A104TerrainGenerator {
         &mut self,
         coordinates: Vec<(i32, i32)>,
         replace_surface: bool,
+        tile_size: i32,
     ) -> Vec<(i32, i32, Vec<u8>)> {
         let min_chunk_x = coordinates.iter().map(|(x, _)| *x).min().unwrap();
         let max_chunk_x = coordinates.iter().map(|(x, _)| *x).max().unwrap();
         let min_chunk_z = coordinates.iter().map(|(_, z)| *z).min().unwrap();
         let max_chunk_z = coordinates.iter().map(|(_, z)| *z).max().unwrap();
-        const TILE_SIZE: i32 = 8;
         let mut tiles = Vec::new();
-        for tile_x in (min_chunk_x..=max_chunk_x).step_by(TILE_SIZE as usize) {
-            for tile_z in (min_chunk_z..=max_chunk_z).step_by(TILE_SIZE as usize) {
+        for tile_x in (min_chunk_x..=max_chunk_x).step_by(tile_size as usize) {
+            for tile_z in (min_chunk_z..=max_chunk_z).step_by(tile_size as usize) {
                 tiles.push((
                     tile_x,
                     tile_z,
-                    (max_chunk_x - tile_x + 1).min(TILE_SIZE) as u32,
-                    (max_chunk_z - tile_z + 1).min(TILE_SIZE) as u32,
+                    (max_chunk_x - tile_x + 1).min(tile_size) as u32,
+                    (max_chunk_z - tile_z + 1).min(tile_size) as u32,
                 ));
             }
         }
@@ -650,7 +650,7 @@ impl A104TerrainGenerator {
         let coordinates = ((min_chunk_x - 1)..=max_chunk_x)
             .flat_map(|x| ((min_chunk_z - 1)..=max_chunk_z).map(move |z| (x, z)))
             .collect::<Vec<_>>();
-        for (x, z, blocks) in self.generate_chunks_parallel(coordinates, false) {
+        for (x, z, blocks) in self.generate_chunks_parallel(coordinates, false, 16) {
             world.insert_chunk(x, z, blocks);
         }
 
