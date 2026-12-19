@@ -351,7 +351,7 @@
       const chunkZ = worldToChunk(centerZ);
       const radius = requiredRadius();
       const selected = selectedFeatureLayers();
-      const lod = radius >= 24 ? 8 : radius >= 16 ? 4 : 1;
+      const lod = radius >= 24 ? 16 : radius >= 16 ? 4 : 1;
       const featureStride = radius >= 24 ? 16 : radius >= 16 ? 8 : 1;
       const query = new URLSearchParams({ seed: seedInput.value, x: chunkX, z: chunkZ, radius, snow: snowInput.checked ? '1' : '0', layers: selected.join(','), lod, feature_stride: featureStride });
       status.textContent = message;

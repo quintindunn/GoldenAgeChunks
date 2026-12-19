@@ -125,8 +125,8 @@ impl A104TerrainGenerator {
         let field_spacing = (sample_step / 4).max(1) as usize;
         let width_blocks = width_chunks as usize * CHUNK_SIZE;
         let depth_blocks = depth_chunks as usize * CHUNK_SIZE;
-        let field_x_size = width_blocks / (4 * field_spacing) + 1;
-        let field_z_size = depth_blocks / (4 * field_spacing) + 1;
+        let field_x_size = width_blocks.div_ceil(4 * field_spacing) + 1;
+        let field_z_size = depth_blocks.div_ceil(4 * field_spacing) + 1;
         self.initialize_noise_field_spaced(
             min_chunk_x * 4,
             0,

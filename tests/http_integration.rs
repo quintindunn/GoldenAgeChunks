@@ -13,12 +13,12 @@ fn json_number(body: &str, key: &str) -> u32 {
 
 #[test]
 fn terrain_only_map_returns_sampled_radius_32_surface() {
-    let body = render_map_query("seed=12345&x=0&z=0&radius=32&layers=&lod=4&feature_stride=4");
+    let body = render_map_query("seed=12345&x=0&z=0&radius=32&layers=&lod=16&feature_stride=16");
     assert_eq!(json_number(&body, "width"), 1024);
     assert_eq!(json_number(&body, "depth"), 1024);
-    assert_eq!(json_number(&body, "sample_step"), 4);
-    assert_eq!(json_number(&body, "sample_width"), 256);
-    assert_eq!(json_number(&body, "sample_depth"), 256);
+    assert_eq!(json_number(&body, "sample_step"), 16);
+    assert_eq!(json_number(&body, "sample_width"), 64);
+    assert_eq!(json_number(&body, "sample_depth"), 64);
     assert!(body.ends_with("\"features\":[]}"));
 }
 

@@ -196,7 +196,7 @@ fn coarse_surface_lods_match_exact_cells_at_sample_positions() {
         .map(|cell| ((cell.world_x, cell.world_z), cell))
         .collect::<std::collections::HashMap<_, _>>();
 
-    for step in [4, 8] {
+    for step in [4, 8, 16] {
         let mut sampled_generator = A104TerrainGenerator::new(97531);
         let sampled = sampled_generator.generate_terrain_view(-2, 3, 2, 2, step);
         for cell in sampled.cells {
