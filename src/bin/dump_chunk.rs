@@ -38,6 +38,7 @@ fn main() -> io::Result<()> {
         Some("a1.0.7") => MinecraftVersion::A107,
         Some("a1.0.8_01") => MinecraftVersion::A10801,
         Some("a1.0.9") => MinecraftVersion::A109,
+        Some("a1.0.10") => MinecraftVersion::A1010,
         _ => MinecraftVersion::A104,
     };
 
