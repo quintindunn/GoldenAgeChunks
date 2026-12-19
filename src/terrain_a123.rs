@@ -41,15 +41,13 @@ impl A104TerrainGenerator {
             1.0,
             &mut self.noise_buffers.sand,
         );
-        self.noise_gen4.generate_noise_octaves_into(
+        self.noise_gen4.generate_noise_octaves_into_single_layer(
             chunk_z as f64 * 16.0,
             109.0134,
             chunk_x as f64 * 16.0,
             16,
-            1,
             16,
             1.0 / 32.0,
-            1.0,
             1.0 / 32.0,
             &mut self.noise_buffers.gravel,
         );

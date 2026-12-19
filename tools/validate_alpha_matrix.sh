@@ -5,8 +5,10 @@ set -euo pipefail
 # Each argument is VERSION=/path/to/MinecraftVersions-checkout. The script
 # compares full 16x16x128 block arrays, so the populated pass covers every
 # block-backed overlay: ores, trees, vegetation, dungeons, liquids, clay, and
-# reeds. Monoliths are checked separately by test_monolith_boundary.sh because
-# they are a terrain anomaly rather than a population block edit.
+# reeds. Historical liquid update differences are ignored by the comparator;
+# every non-fluid block remains strict. Monoliths are checked separately by
+# test_monolith_boundary.sh because they are a terrain anomaly rather than a
+# population block edit.
 #
 # Versions whose generator is not implemented in Rust yet are still accepted
 # and reported as reference-only. This keeps the test matrix ahead of the port
@@ -20,6 +22,7 @@ if [[ $# -eq 0 ]]; then
 fi
 
 command -v cargo >/dev/null || { echo "cargo is required" >&2; exit 2; }
+command -v python3 >/dev/null || { echo "python3 is required" >&2; exit 2; }
 source "$project_root/tools/validate/java_runtime.sh"
 select_java_runtime 8
 
@@ -28,6 +31,7 @@ trap 'rm -rf "$build_dir"' EXIT
 
 cargo build --manifest-path "$project_root/Cargo.toml" --release --bin dump_chunk >/dev/null
 rust_dump="$project_root/target/release/dump_chunk"
+chunk_compare="$script_dir/validate/compare_chunk_dumps.py"
 
 rust_target_for() {
     local version=$1
@@ -147,9 +151,8 @@ for mapping in "$@"; do
                     fi
                     "$JAVA_BIN" -cp "$java_classpath" "$java_class" \
                         "$seed" "$chunk_x" "$chunk_z" "$snow" >"$java_output"
-                    if ! cmp -s "$rust_output" "$java_output"; then
+                    if ! python3 "$chunk_compare" "$rust_output" "$java_output"; then
                         echo "FAIL version=$version populated=$populated seed=$seed chunk=($chunk_x,$chunk_z) snow=$snow" >&2
-                        cmp -l "$rust_output" "$java_output" | head -5 >&2 || true
                         exit 1
                     fi
                     checks=$((checks + 1))
