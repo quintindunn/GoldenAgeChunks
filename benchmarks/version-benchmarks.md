@@ -183,3 +183,20 @@ population passes.
 | a1.0.11 | `dungeon_query_radius32` | 2 | 750.968 | 842.888 | 796.928 | 842.888 | `11058528227191926387` |
 | a1.0.11 | `ore_tree_query_8x8` | 3 | 82.972 | 87.916 | 86.692 | 89.187 | `8992717877670345924` |
 | a1.0.11 | `populated_region_dungeons_trees` | 2 | 84.102 | 86.146 | 85.124 | 86.146 | `2711112124613079402` |
+
+The following a1.0.12 measurements were recorded with the same command and
+workloads on 2026-12-19. Its generation checksums match a1.0.11 because the
+reference comparison found only client/entity/API changes.
+
+| Version | Case | Iterations | Min (ms) | Median (ms) | Mean (ms) | Max (ms) | Checksum |
+|---|---|---:|---:|---:|---:|---:|---:|
+| a1.0.12 | `terrain_chunk_origin` | 12 | 1.011 | 1.089 | 1.098 | 1.214 | `3454659807738996970` |
+| a1.0.12 | `terrain_chunk_negative_far` | 12 | 0.912 | 1.136 | 1.102 | 1.324 | `10606639463681622210` |
+| a1.0.12 | `terrain_region_4x4_exact` | 6 | 9.751 | 10.186 | 10.399 | 11.250 | `17275614274961202134` |
+| a1.0.12 | `cave_chunk_origin` | 6 | 1.140 | 1.291 | 1.300 | 1.532 | `3435006966198772912` |
+| a1.0.12 | `terrain_view_radius32_lod16` | 4 | 105.216 | 105.567 | 108.206 | 116.690 | `11024024572366657417` |
+| a1.0.12 | `terrain_view_radius32_lod4` | 4 | 1807.551 | 1825.414 | 1882.908 | 2088.261 | `5776497523564180438` |
+| a1.0.12 | `populated_chunk_all_stages` | 3 | 8.371 | 8.389 | 8.383 | 8.390 | `17747618052574352136` |
+| a1.0.12 | `dungeon_query_radius32` | 2 | 771.619 | 779.479 | 775.549 | 779.479 | `11058528227191926387` |
+| a1.0.12 | `ore_tree_query_8x8` | 3 | 83.378 | 87.004 | 89.344 | 97.650 | `8992717877670345924` |
+| a1.0.12 | `populated_region_dungeons_trees` | 2 | 89.637 | 90.914 | 90.276 | 90.914 | `2711112124613079402` |
