@@ -13,6 +13,7 @@ pub enum MinecraftVersion {
     A107,
     A10801,
     A109,
+    A1010,
 }
 
 impl MinecraftVersion {
@@ -26,6 +27,7 @@ impl MinecraftVersion {
             Self::A107 => "a1.0.7",
             Self::A10801 => "a1.0.8_01",
             Self::A109 => "a1.0.9",
+            Self::A1010 => "a1.0.10",
         }
     }
 
@@ -38,6 +40,7 @@ impl MinecraftVersion {
                 | Self::A107
                 | Self::A10801
                 | Self::A109
+                | Self::A1010
         )
     }
 }
