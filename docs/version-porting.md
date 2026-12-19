@@ -60,9 +60,11 @@ Classify the version as one of the following:
   differ; or
 - **algorithmically different:** it needs a new generator implementation.
 
-Do not duplicate a generator merely because the version number changed. If
-the reference implementation is unchanged, add tests proving that fact and
-reuse the existing implementation.
+Do not duplicate a generator merely because the version number changed. If the
+terrain/generation sources are unchanged, record that result and move on to
+the next eligible version without adding a version-specific implementation or
+test. Add a compatibility test when a generation-relevant source changes but
+the existing implementation can still be reused.
 
 ## 4. Add compatibility tests first
 
@@ -128,6 +130,12 @@ Run the complete test suite:
 cargo test
 ```
 
+Before opening a PR, also rerun every available compiled-reference validator
+for the supported versions. This catches a regression in an older shared
+generator even when the new version's code is isolated. If a reference
+checkout is not present locally, record it as unavailable rather than
+claiming that version's differential test passed.
+
 If the browser supports the new version, test the actual local viewer as well:
 select the version, enter a fixed seed, pan across chunk boundaries, change
 zoom/LOD, toggle overlays, and confirm that re-rendering does not leave stale
@@ -165,7 +173,8 @@ cargo test
 git status
 ```
 
-Run the reference differential validator after the Rust tests. Review the diff
+Run the full available reference differential-validation matrix after the Rust
+tests. Review the diff
 for accidental changes to the reference checkout, generated files, or
 unrelated versions.
 

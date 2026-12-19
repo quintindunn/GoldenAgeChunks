@@ -279,7 +279,7 @@ impl A104TerrainGenerator {
 
         let origin_x = chunk_x * 16;
         let origin_z = chunk_z * 16;
-        for _ in 0..4 {
+        for _ in 0..self.version.dungeon_attempts() {
             let x = origin_x + self.rand.next_int(16) + 8;
             let y = self.rand.next_int(128);
             let z = origin_z + self.rand.next_int(16) + 8;
@@ -476,7 +476,8 @@ impl A104TerrainGenerator {
                         | MinecraftVersion::A1010
                         | MinecraftVersion::A1011
                         | MinecraftVersion::A1012
-                        | MinecraftVersion::A1013 => {
+                        | MinecraftVersion::A1013
+                        | MinecraftVersion::A1015 => {
                             world.top_solid_or_liquid_height(x, z)
                         }
                     };
