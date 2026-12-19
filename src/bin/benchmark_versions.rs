@@ -99,16 +99,6 @@ fn benchmark_cases() -> Vec<BenchmarkCase> {
             },
         },
         BenchmarkCase {
-            name: "terrain_overview_radius32_lod16",
-            description: "Radius-32 approximate overview tile at 16-block sampling",
-            iterations: 8,
-            run: |version, seed| {
-                let mut generator = generator_for(version, seed);
-                let view = generator.generate_terrain_overview(-32, -32, 64, 64, 16);
-                checksum_cells(&view.cells)
-            },
-        },
-        BenchmarkCase {
             name: "populated_chunk_all_stages",
             description: "One fully populated chunk at (0, 0)",
             iterations: 3,

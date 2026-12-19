@@ -19,7 +19,6 @@ fn terrain_only_map_returns_sampled_radius_32_surface() {
     assert_eq!(json_number(&body, "sample_step"), 16);
     assert_eq!(json_number(&body, "sample_width"), 64);
     assert_eq!(json_number(&body, "sample_depth"), 64);
-    assert!(body.contains("\"approximate\":true"));
     assert!(body.ends_with("\"features\":[]}"));
 }
 
@@ -40,14 +39,6 @@ fn terrain_only_map_supports_prefetch_radius_beyond_previous_cap() {
     assert_eq!(json_number(&body, "depth"), 3200);
     assert_eq!(json_number(&body, "sample_width"), 200);
     assert_eq!(json_number(&body, "sample_depth"), 200);
-}
-
-#[test]
-fn approximate_overview_starts_at_lod_eight() {
-    let overview = render_map_query("seed=12345&x=0&z=0&radius=2&layers=&lod=8");
-    let exact_sample = render_map_query("seed=12345&x=0&z=0&radius=2&layers=&lod=4");
-    assert!(overview.contains("\"approximate\":true"));
-    assert!(!exact_sample.contains("\"approximate\":true"));
 }
 
 #[test]
@@ -115,35 +106,4 @@ fn a105_version_is_selectable_for_feature_queries() {
         "version=a1.0.5&seed=12345&x=0&z=0&radius=8&layers=dungeons&feature_stride=1",
     );
     assert_eq!(a105, a104);
-}
-
-#[test]
-fn overview_path_is_shared_by_both_versions() {
-    let a104 = render_map_query(
-        "version=a1.0.4&seed=12345&x=0&z=0&radius=32&layers=&lod=16&feature_stride=16",
-    );
-    let a105 = render_map_query(
-        "version=a1.0.5&seed=12345&x=0&z=0&radius=32&layers=&lod=16&feature_stride=16",
-    );
-    assert_eq!(a105, a104);
-    assert!(a104.contains("\"approximate\":true"));
-}
-
-#[test]
-fn overview_keeps_dungeon_overlay_exact() {
-    let overview = render_map_query(
-        "version=a1.0.5&seed=12345&x=0&z=0&radius=32&layers=dungeons&lod=16&feature_stride=16",
-    );
-    let exact = render_features_query(
-        "version=a1.0.5&seed=12345&x=0&z=0&radius=32&layers=dungeons&feature_stride=1",
-    );
-    let overview_features = overview
-        .split("\"features\":[")
-        .nth(1)
-        .expect("overview feature array");
-    let exact_features = exact
-        .split("\"features\":[")
-        .nth(1)
-        .expect("exact feature array");
-    assert_eq!(overview_features, exact_features);
 }

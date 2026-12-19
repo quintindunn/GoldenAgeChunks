@@ -78,8 +78,6 @@
           <span class="swatch" style="background:#dacc85"></span><span>Sand</span>
           <span class="swatch" style="background:#3d77ca"></span><span>Water</span>
           <span class="swatch" style="background:#7a7a7a"></span><span>Stone</span>
-          <span class="swatch" style="background:#c03a3a"></span><span>Monolith (overview)</span>
-          <span class="swatch" style="background:#e0522a"></span><span>Far Lands (overview)</span>
         </div>
       </div>
       <p class="hint">Drag to pan. Scroll to zoom. The map loads a buffered viewport automatically. Enter world coordinates in blocks; the viewer translates them to the containing chunk. Hover a surface block for its world coordinates and block type.</p>
@@ -144,7 +142,7 @@
       17: 'Wood', 18: 'Leaves', 37: 'Yellow Flower', 38: 'Red Flower',
       39: 'Brown Mushroom', 40: 'Red Mushroom', 48: 'Mossy Cobblestone',
       52: 'Monster Spawner', 56: 'Diamond Ore', 73: 'Redstone Ore',
-      78: 'Snow', 79: 'Ice', 250: 'Monolith', 251: 'Far Lands'
+      78: 'Snow', 79: 'Ice'
     };
 
     function rememberSeed() {
@@ -185,8 +183,7 @@
         15: [190, 145, 115], 16: [55, 55, 55], 17: [116, 82, 45], 18: [53, 139, 58],
         37: [236, 211, 54], 38: [190, 50, 45], 39: [110, 74, 47], 40: [195, 55, 45],
         48: [105, 105, 105], 52: [96, 72, 112], 54: [151, 112, 72], 56: [70, 220, 220],
-        73: [164, 50, 50], 78: [239, 239, 239], 79: [174, 214, 232],
-        250: [192, 58, 58], 251: [224, 82, 42]
+        73: [164, 50, 50], 78: [239, 239, 239], 79: [174, 214, 232]
     };
 
     function featureColor(feature) {
@@ -412,9 +409,7 @@
         region = nextRegion;
         requestedLod = null;
         decodeSurface(region);
-        const sampleText = region.sample_step > 1
-          ? ` · ${region.sample_step}× LOD${region.approximate ? ' · approximate overview' : ''}`
-          : '';
+        const sampleText = region.sample_step > 1 ? ` · ${region.sample_step}× LOD` : '';
         status.textContent = `Seed ${seedInput.value || '0'} · ${region.width}×${region.depth} blocks · ${region.features.length} feature points${sampleText} · center ${centerX}, ${centerZ} · chunk ${chunkX}, ${chunkZ}`;
         draw();
         loadingRegion = false;

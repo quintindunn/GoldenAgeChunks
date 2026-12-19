@@ -167,9 +167,6 @@ pub struct SurfaceView {
     pub width_chunks: u32,
     pub depth_chunks: u32,
     pub sample_step: u32,
-    /// True when this is a visual-only distant overview rather than an exact
-    /// sampled surface. Structure APIs never use this mode.
-    pub approximate: bool,
     pub cells: Vec<SurfaceCell>,
 }
 
@@ -207,9 +204,6 @@ impl SurfaceView {
         output.push_str(&self.sample_width().to_string());
         output.push_str(",\"sample_depth\":");
         output.push_str(&self.sample_depth().to_string());
-        if self.approximate {
-            output.push_str(",\"approximate\":true");
-        }
         output.push_str(",\"cells_packed\":\"");
         output.push_str(&packed);
         output.push_str("\",\"features\":[");

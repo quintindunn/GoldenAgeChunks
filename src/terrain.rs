@@ -239,7 +239,6 @@ impl A104TerrainGenerator {
             width_chunks,
             depth_chunks,
             sample_step,
-            approximate: false,
             cells,
         }
     }
@@ -342,7 +341,6 @@ impl A104TerrainGenerator {
             width_chunks,
             depth_chunks,
             sample_step: 16,
-            approximate: false,
             cells,
         }
     }
