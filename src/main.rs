@@ -46,7 +46,7 @@ fn handle_connection(stream: &mut TcpStream) -> std::io::Result<()> {
             .get("radius")
             .and_then(|value| value.parse::<u32>().ok())
             .unwrap_or(4)
-            .clamp(1, 16);
+            .clamp(1, 32);
         let snow_covered = snow_parameter(&parameters);
         let layers = requested_feature_layers(&parameters, true);
         let diameter = radius * 2;
@@ -80,7 +80,7 @@ fn handle_connection(stream: &mut TcpStream) -> std::io::Result<()> {
             .get("radius")
             .and_then(|value| value.parse::<u32>().ok())
             .unwrap_or(4)
-            .clamp(1, 16);
+            .clamp(1, 32);
         let snow_covered = snow_parameter(&parameters);
         let diameter = radius * 2;
         let layers = requested_feature_layers(&parameters, false);

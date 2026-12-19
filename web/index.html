@@ -21,6 +21,8 @@
     #viewport { position: relative; overflow: hidden; background: #0b0f14; }
     canvas { display: block; width: 100%; height: 100%; cursor: grab; image-rendering: pixelated; }
     canvas.dragging { cursor: grabbing; }
+    #hover-info { position: absolute; top: 12px; left: 12px; padding: 7px 10px; border: 1px solid rgba(126, 151, 177, .42); border-radius: 5px; background: rgba(17, 23, 31, .86); color: #d9e4ee; font-size: 12px; line-height: 1.35; pointer-events: none; box-shadow: 0 2px 12px rgba(0, 0, 0, .22); }
+    #hover-info.idle { color: #91a1b1; }
     aside { padding: 18px; border-left: 1px solid #2b333d; background: #171d25; }
     aside h2 { margin: 0 0 16px; font-size: 14px; }
     .group { padding: 12px 0; border-top: 1px solid #2b333d; }
@@ -50,7 +52,7 @@
     </div>
   </header>
   <main>
-    <section id="viewport"><canvas id="map" aria-label="Generated terrain map"></canvas></section>
+    <section id="viewport"><canvas id="map" aria-label="Generated terrain map"></canvas><div id="hover-info" class="idle">Move over the map to inspect a block</div></section>
     <aside>
       <h2>Map controls</h2>
       <div class="group">
@@ -78,7 +80,7 @@
           <span class="swatch" style="background:#7a7a7a"></span><span>Stone</span>
         </div>
       </div>
-      <p class="hint">Drag to pan. Scroll to zoom. Enter world coordinates in blocks; the viewer automatically translates them to the containing chunk. Feature markers use world X/Z positions; their Y height is available from the feature query API.</p>
+      <p class="hint">Drag to pan. Scroll to zoom. The map loads a buffered viewport automatically. Enter world coordinates in blocks; the viewer translates them to the containing chunk. Hover a surface block for its world coordinates and block type.</p>
     </aside>
   </main>
   <script>
@@ -95,13 +97,36 @@
     const snowInput = document.getElementById('snow');
     const featureInputs = [...document.querySelectorAll('.feature-layer')];
     let region = null;
-    let featureRegion = null;
-    let loadedFeatureLayers = new Set();
-    let generationParameters = null;
+    let cellLookup = new Map();
     let zoom = 3;
-    let offsetX = 0;
-    let offsetZ = 0;
+    let viewCenterX = 0;
+    let viewCenterZ = 0;
     let drag = null;
+    let loadTimer = null;
+    let requestSerial = 0;
+    let activeController = null;
+    let loadingRegion = false;
+
+    const blockNames = {
+      0: 'Air', 1: 'Stone', 2: 'Grass', 3: 'Dirt', 7: 'Bedrock',
+      8: 'Water', 9: 'Water', 10: 'Lava', 11: 'Lava', 12: 'Sand',
+      13: 'Gravel', 14: 'Gold Ore', 15: 'Iron Ore', 16: 'Coal Ore',
+      17: 'Wood', 18: 'Leaves', 37: 'Yellow Flower', 38: 'Red Flower',
+      39: 'Brown Mushroom', 40: 'Red Mushroom', 48: 'Mossy Cobblestone',
+      52: 'Monster Spawner', 56: 'Diamond Ore', 73: 'Redstone Ore',
+      78: 'Snow', 79: 'Ice'
+    };
+
+    function rememberSeed() {
+      try { localStorage.setItem('minecraft-seed-map.seed', seedInput.value); } catch (_) {}
+    }
+
+    function restoreSeed() {
+      try {
+        const saved = localStorage.getItem('minecraft-seed-map.seed');
+        if (saved !== null) seedInput.value = saved;
+      } catch (_) {}
+    }
 
     function resize() {
       const scale = window.devicePixelRatio || 1;
@@ -109,6 +134,7 @@
       canvas.height = Math.floor(canvas.clientHeight * scale);
       context.setTransform(scale, 0, 0, scale, 0, 0);
       draw();
+      scheduleRegionCheck();
     }
 
     function color(cell) {
@@ -149,32 +175,42 @@
       context.fillStyle = '#0b0f14';
       context.fillRect(0, 0, width, height);
       if (!region) return;
-      const startX = Math.floor((width - region.width * zoom) / 2 + offsetX);
-      const startZ = Math.floor((height - region.depth * zoom) / 2 + offsetZ);
-      for (const cell of region.cells) {
-        const x = startX + (cell.x - region.min_x * 16) * zoom;
-        const z = startZ + (cell.z - region.min_z * 16) * zoom;
-        context.fillStyle = color(cell);
-        context.fillRect(Math.floor(x), Math.floor(z), Math.ceil(zoom) + 1, Math.ceil(zoom) + 1);
+      const startX = width / 2 - viewCenterX * zoom;
+      const startZ = height / 2 - viewCenterZ * zoom;
+      const bounds = visibleBounds();
+      for (let worldZ = bounds.minZ; worldZ <= bounds.maxZ; worldZ += 1) {
+        for (let worldX = bounds.minX; worldX <= bounds.maxX; worldX += 1) {
+          const cell = cellLookup.get(`${worldX},${worldZ}`);
+          if (!cell) continue;
+          const x = startX + worldX * zoom;
+          const z = startZ + worldZ * zoom;
+          context.fillStyle = color(cell);
+          context.fillRect(Math.floor(x), Math.floor(z), Math.ceil(zoom) + 1, Math.ceil(zoom) + 1);
+        }
       }
       if (gridInput.checked) {
         context.strokeStyle = 'rgba(20, 25, 32, .58)';
         context.lineWidth = 1;
-        for (let x = 0; x <= region.width; x += 16) {
-          const screenX = startX + x * zoom + .5;
+        const firstChunkX = Math.floor(bounds.minX / 16) - 1;
+        const lastChunkX = Math.ceil(bounds.maxX / 16) + 1;
+        const firstChunkZ = Math.floor(bounds.minZ / 16) - 1;
+        const lastChunkZ = Math.ceil(bounds.maxZ / 16) + 1;
+        for (let chunkX = firstChunkX; chunkX <= lastChunkX; chunkX += 1) {
+          const screenX = startX + chunkX * 16 * zoom + .5;
           context.beginPath(); context.moveTo(screenX, 0); context.lineTo(screenX, height); context.stroke();
         }
-        for (let z = 0; z <= region.depth; z += 16) {
-          const screenZ = startZ + z * zoom + .5;
+        for (let chunkZ = firstChunkZ; chunkZ <= lastChunkZ; chunkZ += 1) {
+          const screenZ = startZ + chunkZ * 16 * zoom + .5;
           context.beginPath(); context.moveTo(0, screenZ); context.lineTo(width, screenZ); context.stroke();
         }
       }
-      if (featureRegion) {
+      if (region.features) {
         const selected = new Set(selectedFeatureLayers());
-        for (const feature of featureRegion.features) {
+        for (const feature of region.features) {
           if (!selected.has(feature.layer)) continue;
-          const x = startX + (feature.x - region.min_x * 16) * zoom;
-          const z = startZ + (feature.z - region.min_z * 16) * zoom;
+          if (feature.x < bounds.minX || feature.x > bounds.maxX || feature.z < bounds.minZ || feature.z > bounds.maxZ) continue;
+          const x = startX + feature.x * zoom;
+          const z = startZ + feature.z * zoom;
           const size = Math.max(3, Math.min(8, zoom * 1.25));
           context.fillStyle = featureColor(feature);
           context.strokeStyle = 'rgba(0, 0, 0, .85)';
@@ -204,72 +240,132 @@
       coordinateTranslation.textContent = `World (${worldX}, ${worldZ}) → Chunk (${worldToChunk(worldX)}, ${worldToChunk(worldZ)})`;
     }
 
-    async function generate() {
-      const worldX = readWorldCoordinate(centerXInput);
-      const worldZ = readWorldCoordinate(centerZInput);
-      const chunkX = worldToChunk(worldX);
-      const chunkZ = worldToChunk(worldZ);
+    function visibleBounds() {
+      const halfWidth = canvas.clientWidth / (2 * zoom);
+      const halfHeight = canvas.clientHeight / (2 * zoom);
+      return {
+        minX: Math.floor(viewCenterX - halfWidth) - 1,
+        maxX: Math.ceil(viewCenterX + halfWidth) + 1,
+        minZ: Math.floor(viewCenterZ - halfHeight) - 1,
+        maxZ: Math.ceil(viewCenterZ + halfHeight) + 1
+      };
+    }
+
+    function requiredRadius() {
+      const halfWidthChunks = canvas.clientWidth / (zoom * 32);
+      const halfHeightChunks = canvas.clientHeight / (zoom * 32);
+      return Math.max(1, Math.min(32, Math.ceil(Math.max(halfWidthChunks, halfHeightChunks)) + 3));
+    }
+
+    function regionHasViewportBuffer() {
+      if (!region) return false;
+      const bounds = visibleBounds();
+      const minX = region.min_x * 16;
+      const minZ = region.min_z * 16;
+      const maxX = minX + region.width - 1;
+      const maxZ = minZ + region.depth - 1;
+      const buffer = 32;
+      return bounds.minX >= minX + buffer && bounds.maxX <= maxX - buffer && bounds.minZ >= minZ + buffer && bounds.maxZ <= maxZ - buffer;
+    }
+
+    function scheduleRegionCheck() {
+      if (loadTimer !== null) clearTimeout(loadTimer);
+      loadTimer = setTimeout(() => {
+        loadTimer = null;
+        if (!loadingRegion && !regionHasViewportBuffer()) loadRegion('Loading nearby chunks…');
+      }, 120);
+    }
+
+    function updateCenterInputsFromView() {
+      centerXInput.value = Math.round(viewCenterX);
+      centerZInput.value = Math.round(viewCenterZ);
       updateCoordinateTranslation();
-      status.textContent = 'Generating visible chunks…';
+    }
+
+    async function loadRegion(message = 'Generating visible chunks…') {
+      const serial = ++requestSerial;
+      if (activeController) activeController.abort();
+      activeController = new AbortController();
+      loadingRegion = true;
+      const centerX = Math.round(viewCenterX);
+      const centerZ = Math.round(viewCenterZ);
+      const chunkX = worldToChunk(centerX);
+      const chunkZ = worldToChunk(centerZ);
+      const radius = requiredRadius();
       const selected = selectedFeatureLayers();
-      const query = new URLSearchParams({ seed: seedInput.value, x: chunkX, z: chunkZ, radius: 4, snow: snowInput.checked ? '1' : '0', layers: selected.join(',') });
-      generationParameters = query;
+      const query = new URLSearchParams({ seed: seedInput.value, x: chunkX, z: chunkZ, radius, snow: snowInput.checked ? '1' : '0', layers: selected.join(',') });
+      status.textContent = message;
       try {
-        const response = await fetch(`/map?${query}`);
+        const response = await fetch(`/map?${query}`, { signal: activeController.signal });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        region = await response.json();
-        featureRegion = region;
-        loadedFeatureLayers = new Set(selected);
-        offsetX = 0; offsetZ = 0; zoom = Math.max(2, Math.min(5, Math.floor(Math.min(canvas.clientWidth / region.width, canvas.clientHeight / region.depth))));
-        status.textContent = `Seed ${seedInput.value || '0'} · ${region.width}×${region.depth} blocks · ${featureRegion.features.length} feature points · world ${worldX}, ${worldZ} · chunk ${chunkX}, ${chunkZ}`;
+        const nextRegion = await response.json();
+        if (serial !== requestSerial) return;
+        region = nextRegion;
+        cellLookup = new Map(region.cells.map(cell => [`${cell.x},${cell.z}`, cell]));
+        status.textContent = `Seed ${seedInput.value || '0'} · ${region.width}×${region.depth} blocks · ${region.features.length} feature points · center ${centerX}, ${centerZ} · chunk ${chunkX}, ${chunkZ}`;
         draw();
       } catch (error) {
-        status.textContent = `Generation failed: ${error.message}`;
+        if (error.name !== 'AbortError' && serial === requestSerial) status.textContent = `Generation failed: ${error.message}`;
+      } finally {
+        if (serial === requestSerial) {
+          loadingRegion = false;
+          scheduleRegionCheck();
+        }
       }
     }
 
-    async function loadMissingFeatures() {
-      if (!generationParameters || !featureRegion) return;
-      const missing = selectedFeatureLayers().filter(layer => !loadedFeatureLayers.has(layer));
-      if (missing.length === 0) {
-        draw();
-        return;
-      }
-      status.textContent = `Finding ${missing.join(', ')}…`;
-      const query = new URLSearchParams(generationParameters);
-      query.set('layers', missing.join(','));
-      try {
-        const response = await fetch(`/features?${query}`);
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const found = await response.json();
-        featureRegion.features.push(...found.features);
-        missing.forEach(layer => loadedFeatureLayers.add(layer));
-        status.textContent = `Seed ${seedInput.value || '0'} · ${region.width}×${region.depth} blocks · ${featureRegion.features.length} feature points`;
-        draw();
-      } catch (error) {
-        status.textContent = `Feature query failed: ${error.message}`;
-      }
+    function generate() {
+      rememberSeed();
+      viewCenterX = readWorldCoordinate(centerXInput);
+      viewCenterZ = readWorldCoordinate(centerZInput);
+      updateCoordinateTranslation();
+      loadRegion();
     }
 
     document.getElementById('generate').addEventListener('click', generate);
+    seedInput.addEventListener('input', rememberSeed);
     seedInput.addEventListener('keydown', event => { if (event.key === 'Enter') generate(); });
     [centerXInput, centerZInput].forEach(input => input.addEventListener('input', updateCoordinateTranslation));
     [gridInput, shadeInput].forEach(input => input.addEventListener('change', draw));
-    featureInputs.forEach(input => input.addEventListener('change', loadMissingFeatures));
+    featureInputs.forEach(input => input.addEventListener('change', () => loadRegion('Re-rendering visible chunks…')));
     snowInput.addEventListener('change', generate);
     window.addEventListener('resize', resize);
-    canvas.addEventListener('mousedown', event => { drag = { x: event.clientX, z: event.clientY, offsetX, offsetZ }; canvas.classList.add('dragging'); });
+    canvas.addEventListener('mousedown', event => { drag = { x: event.clientX, z: event.clientY, centerX: viewCenterX, centerZ: viewCenterZ }; canvas.classList.add('dragging'); });
     window.addEventListener('mouseup', () => { drag = null; canvas.classList.remove('dragging'); });
-    window.addEventListener('mousemove', event => { if (!drag) return; offsetX = drag.offsetX + event.clientX - drag.x; offsetZ = drag.offsetZ + event.clientY - drag.z; draw(); });
+    window.addEventListener('mousemove', event => {
+      if (!drag) return;
+      viewCenterX = drag.centerX - (event.clientX - drag.x) / zoom;
+      viewCenterZ = drag.centerZ - (event.clientY - drag.z) / zoom;
+      updateCenterInputsFromView();
+      draw();
+      scheduleRegionCheck();
+    });
+    const hoverInfo = document.getElementById('hover-info');
+    canvas.addEventListener('mousemove', event => {
+      const worldX = Math.floor(viewCenterX + (event.offsetX - canvas.clientWidth / 2) / zoom);
+      const worldZ = Math.floor(viewCenterZ + (event.offsetY - canvas.clientHeight / 2) / zoom);
+      const cell = cellLookup.get(`${worldX},${worldZ}`);
+      hoverInfo.classList.remove('idle');
+      hoverInfo.textContent = cell
+        ? `X ${worldX} · Y ${cell.h} · Z ${worldZ} · ${blockNames[cell.b] || `Block ${cell.b}`} (${cell.b})`
+        : `X ${worldX} · Z ${worldZ} · Chunk is loading…`;
+    });
+    canvas.addEventListener('mouseleave', () => {
+      hoverInfo.classList.add('idle');
+      hoverInfo.textContent = 'Move over the map to inspect a block';
+    });
     canvas.addEventListener('wheel', event => {
       event.preventDefault();
       const oldZoom = zoom;
       zoom = Math.max(.5, Math.min(24, zoom * (event.deltaY < 0 ? 1.15 : .87)));
       const factor = zoom / oldZoom - 1;
-      offsetX -= (event.offsetX - canvas.clientWidth / 2) * factor;
-      offsetZ -= (event.offsetY - canvas.clientHeight / 2) * factor;
+      viewCenterX += (event.offsetX - canvas.clientWidth / 2) * factor / zoom;
+      viewCenterZ += (event.offsetY - canvas.clientHeight / 2) * factor / zoom;
+      updateCenterInputsFromView();
       draw();
+      scheduleRegionCheck();
     }, { passive: false });
+    restoreSeed();
     updateCoordinateTranslation();
     resize();
     generate();
