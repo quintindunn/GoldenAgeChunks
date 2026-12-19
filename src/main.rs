@@ -48,16 +48,7 @@ fn handle_connection(stream: &mut TcpStream) -> std::io::Result<()> {
             .unwrap_or(4)
             .clamp(1, 16);
         let snow_covered = snow_parameter(&parameters);
-        let layers = parameters
-            .get("layers")
-            .map(|value| {
-                value
-                    .split(',')
-                    .filter_map(FeatureLayer::parse)
-                    .collect::<Vec<_>>()
-            })
-            .filter(|layers| !layers.is_empty())
-            .unwrap_or_else(|| FeatureLayer::ALL.to_vec());
+        let layers = requested_feature_layers(&parameters, true);
         let diameter = radius * 2;
         let mut generator = A104TerrainGenerator::with_snow_covered(seed, snow_covered);
         let features = generator.query_features(
@@ -92,14 +83,20 @@ fn handle_connection(stream: &mut TcpStream) -> std::io::Result<()> {
             .clamp(1, 16);
         let snow_covered = snow_parameter(&parameters);
         let diameter = radius * 2;
+        let layers = requested_feature_layers(&parameters, false);
         let mut generator = A104TerrainGenerator::with_snow_covered(seed, snow_covered);
-        let region = generator.generate_populated_region(
+        let (region, features) = generator.generate_populated_region_with_features(
             center_x - radius as i32,
             center_z - radius as i32,
             diameter,
             diameter,
+            &layers,
         );
-        return write_response(stream, "application/json; charset=utf-8", &region.to_json());
+        return write_response(
+            stream,
+            "application/json; charset=utf-8",
+            &region.to_json_with_features(&features),
+        );
     }
 
     write_response(stream, "text/html; charset=utf-8", INDEX_HTML)
@@ -110,6 +107,17 @@ fn snow_parameter(parameters: &std::collections::HashMap<String, String>) -> boo
         parameters.get("snow").map(String::as_str),
         Some("1") | Some("true")
     )
+}
+
+fn requested_feature_layers(
+    parameters: &std::collections::HashMap<String, String>,
+    default_all: bool,
+) -> Vec<FeatureLayer> {
+    match parameters.get("layers") {
+        Some(value) => value.split(',').filter_map(FeatureLayer::parse).collect(),
+        None if default_all => FeatureLayer::ALL.to_vec(),
+        None => Vec::new(),
+    }
 }
 
 fn query_parameters(query: &str) -> std::collections::HashMap<String, String> {

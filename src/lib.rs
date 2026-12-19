@@ -225,6 +225,30 @@ impl SurfaceRegion {
         output.push_str("]}");
         output
     }
+
+    pub fn to_json_with_features(&self, features: &FeatureRegion) -> String {
+        let mut output = self.to_json();
+        output.pop();
+        output.push_str(",\"features\":[");
+        for (index, point) in features.points.iter().enumerate() {
+            if index != 0 {
+                output.push(',');
+            }
+            output.push_str("{\"layer\":\"");
+            output.push_str(point.layer.as_str());
+            output.push_str("\",\"x\":");
+            output.push_str(&point.world_x.to_string());
+            output.push_str(",\"y\":");
+            output.push_str(&point.world_y.to_string());
+            output.push_str(",\"z\":");
+            output.push_str(&point.world_z.to_string());
+            output.push_str(",\"b\":");
+            output.push_str(&point.block_id.to_string());
+            output.push('}');
+        }
+        output.push_str("]}");
+        output
+    }
 }
 
 /// The a1.0.4 terrain generator.
@@ -303,22 +327,7 @@ impl A104TerrainGenerator {
     /// to spill across chunk borders, so the four population origins that can
     /// affect the requested chunk are applied to a small terrain-backed world.
     pub fn generate_populated_chunk(&mut self, chunk_x: i32, chunk_z: i32) -> ChunkBlocks {
-        let mut world = PopulationWorld::default();
-        for x in (chunk_x - 1)..=(chunk_x + 1) {
-            for z in (chunk_z - 1)..=(chunk_z + 1) {
-                let chunk = self.generate_chunk_blocks(x, z);
-                world.chunks.insert((x, z), chunk.blocks);
-            }
-        }
-
-        for (x, z) in [
-            (chunk_x - 1, chunk_z - 1),
-            (chunk_x - 1, chunk_z),
-            (chunk_x, chunk_z - 1),
-            (chunk_x, chunk_z),
-        ] {
-            self.populate_one(x, z, &mut world);
-        }
+        let mut world = self.generate_populated_world(chunk_x, chunk_z, 1, 1);
 
         ChunkBlocks {
             chunk_x,
@@ -328,6 +337,37 @@ impl A104TerrainGenerator {
                 .remove(&(chunk_x, chunk_z))
                 .expect("requested terrain chunk exists"),
         }
+    }
+
+    fn generate_populated_world(
+        &mut self,
+        min_chunk_x: i32,
+        min_chunk_z: i32,
+        width_chunks: u32,
+        depth_chunks: u32,
+    ) -> PopulationWorld {
+        let mut world = PopulationWorld::default();
+        let max_chunk_x = min_chunk_x + width_chunks as i32;
+        let max_chunk_z = min_chunk_z + depth_chunks as i32;
+
+        // Each target chunk can receive population edits from the chunk to
+        // its west/north and from itself. Build one-cell terrain padding so
+        // the whole requested rectangle can share one population world.
+        for x in (min_chunk_x - 1)..=max_chunk_x {
+            for z in (min_chunk_z - 1)..=max_chunk_z {
+                let chunk = self.generate_chunk_blocks(x, z);
+                world.chunks.insert((x, z), chunk.blocks);
+            }
+        }
+
+        // Keep the same x/z order used by generate_populated_chunk. This is
+        // observable when population edits overlap at chunk borders.
+        for x in (min_chunk_x - 1)..max_chunk_x {
+            for z in (min_chunk_z - 1)..max_chunk_z {
+                self.populate_one(x, z, &mut world);
+            }
+        }
+        world
     }
 
     fn populate_one(&mut self, chunk_x: i32, chunk_z: i32, world: &mut PopulationWorld) {
@@ -475,18 +515,20 @@ impl A104TerrainGenerator {
     ) -> SurfaceRegion {
         let width_chunks = width_chunks.clamp(1, 64);
         let depth_chunks = depth_chunks.clamp(1, 64);
+        let world =
+            self.generate_populated_world(min_chunk_x, min_chunk_z, width_chunks, depth_chunks);
         let mut cells = Vec::with_capacity(
             width_chunks as usize * depth_chunks as usize * CHUNK_SIZE * CHUNK_SIZE,
         );
         for chunk_z in 0..depth_chunks {
             for chunk_x in 0..width_chunks {
-                cells.extend(
-                    self.generate_populated_surface(
-                        min_chunk_x + chunk_x as i32,
-                        min_chunk_z + chunk_z as i32,
-                    )
-                    .cells,
-                );
+                let chunk_x = min_chunk_x + chunk_x as i32;
+                let chunk_z = min_chunk_z + chunk_z as i32;
+                let blocks = world
+                    .chunks
+                    .get(&(chunk_x, chunk_z))
+                    .expect("requested terrain chunk exists");
+                cells.extend(surface_from_blocks(chunk_x, chunk_z, blocks).cells);
             }
         }
         SurfaceRegion {
@@ -496,6 +538,57 @@ impl A104TerrainGenerator {
             depth_chunks,
             cells,
         }
+    }
+
+    /// Generate a populated map region and selected feature points in one
+    /// shared world. This avoids regenerating the same terrain and population
+    /// passes once for the surface and again for overlays.
+    pub fn generate_populated_region_with_features(
+        &mut self,
+        min_chunk_x: i32,
+        min_chunk_z: i32,
+        width_chunks: u32,
+        depth_chunks: u32,
+        layers: &[FeatureLayer],
+    ) -> (SurfaceRegion, FeatureRegion) {
+        let width_chunks = width_chunks.clamp(1, 64);
+        let depth_chunks = depth_chunks.clamp(1, 64);
+        let world =
+            self.generate_populated_world(min_chunk_x, min_chunk_z, width_chunks, depth_chunks);
+        let mut cells = Vec::with_capacity(
+            width_chunks as usize * depth_chunks as usize * CHUNK_SIZE * CHUNK_SIZE,
+        );
+        let mut points = Vec::new();
+        for chunk_z in 0..depth_chunks {
+            for chunk_x in 0..width_chunks {
+                let chunk_x = min_chunk_x + chunk_x as i32;
+                let chunk_z = min_chunk_z + chunk_z as i32;
+                let blocks = world
+                    .chunks
+                    .get(&(chunk_x, chunk_z))
+                    .expect("requested terrain chunk exists");
+                cells.extend(surface_from_blocks(chunk_x, chunk_z, blocks).cells);
+                if !layers.is_empty() {
+                    collect_feature_points(chunk_x, chunk_z, blocks, layers, &mut points);
+                }
+            }
+        }
+        (
+            SurfaceRegion {
+                min_chunk_x,
+                min_chunk_z,
+                width_chunks,
+                depth_chunks,
+                cells,
+            },
+            FeatureRegion {
+                min_chunk_x,
+                min_chunk_z,
+                width_chunks,
+                depth_chunks,
+                points,
+            },
+        )
     }
 
     /// Query one chunk for selected population features.
@@ -525,12 +618,17 @@ impl A104TerrainGenerator {
         let mut points = Vec::new();
 
         if !layers.is_empty() {
+            let world =
+                self.generate_populated_world(min_chunk_x, min_chunk_z, width_chunks, depth_chunks);
             for chunk_z in 0..depth_chunks {
                 for chunk_x in 0..width_chunks {
                     let chunk_x = min_chunk_x + chunk_x as i32;
                     let chunk_z = min_chunk_z + chunk_z as i32;
-                    let chunk = self.generate_populated_chunk(chunk_x, chunk_z);
-                    collect_feature_points(chunk_x, chunk_z, &chunk.blocks, layers, &mut points);
+                    let blocks = world
+                        .chunks
+                        .get(&(chunk_x, chunk_z))
+                        .expect("requested terrain chunk exists");
+                    collect_feature_points(chunk_x, chunk_z, blocks, layers, &mut points);
                 }
             }
         }
@@ -2097,5 +2195,28 @@ mod tests {
         assert!(region.points.is_empty());
         assert_eq!(region.width_blocks(), 16);
         assert_eq!(region.depth_blocks(), 16);
+    }
+
+    #[test]
+    fn shared_populated_region_matches_individual_chunks() {
+        let mut region_generator = A104TerrainGenerator::new(987654321);
+        let region = region_generator.generate_populated_region(-1, 2, 2, 2);
+        let mut individual_generator = A104TerrainGenerator::new(987654321);
+        let mut expected = Vec::new();
+        for chunk_z in 2..4 {
+            for chunk_x in -1..1 {
+                expected.extend(
+                    surface_from_blocks(
+                        chunk_x,
+                        chunk_z,
+                        &individual_generator
+                            .generate_populated_chunk(chunk_x, chunk_z)
+                            .blocks,
+                    )
+                    .cells,
+                );
+            }
+        }
+        assert_eq!(region.cells, expected);
     }
 }

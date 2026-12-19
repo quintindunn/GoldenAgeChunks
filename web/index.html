@@ -96,6 +96,8 @@
     const featureInputs = [...document.querySelectorAll('.feature-layer')];
     let region = null;
     let featureRegion = null;
+    let loadedFeatureLayers = new Set();
+    let generationParameters = null;
     let zoom = 3;
     let offsetX = 0;
     let offsetZ = 0;
@@ -110,7 +112,15 @@
     }
 
     function color(cell) {
-      const colors = { 1: [122, 122, 122], 2: [91, 163, 72], 3: [134, 96, 67], 7: [48, 48, 48], 8: [61, 119, 202], 9: [61, 119, 202], 12: [218, 205, 133], 13: [145, 145, 145], 79: [174, 214, 232] };
+      const colors = {
+        1: [122, 122, 122], 2: [91, 163, 72], 3: [134, 96, 67], 4: [105, 105, 105],
+        7: [48, 48, 48], 8: [61, 119, 202], 9: [61, 119, 202], 10: [220, 91, 42],
+        11: [220, 91, 42], 12: [218, 205, 133], 13: [145, 145, 145], 14: [224, 192, 64],
+        15: [190, 145, 115], 16: [55, 55, 55], 17: [116, 82, 45], 18: [53, 139, 58],
+        37: [236, 211, 54], 38: [190, 50, 45], 39: [110, 74, 47], 40: [195, 55, 45],
+        48: [105, 105, 105], 52: [96, 72, 112], 54: [151, 112, 72], 56: [70, 220, 220],
+        73: [164, 50, 50], 78: [239, 239, 239], 79: [174, 214, 232]
+      };
       const base = colors[cell.b] || [20, 20, 20];
       const shade = shadeInput.checked ? 0.72 + (cell.h / 127) * 0.42 : 1;
       return `rgb(${Math.min(255, base[0] * shade)}, ${Math.min(255, base[1] * shade)}, ${Math.min(255, base[2] * shade)})`;
@@ -201,16 +211,15 @@
       const chunkZ = worldToChunk(worldZ);
       updateCoordinateTranslation();
       status.textContent = 'Generating visible chunks…';
-      const query = new URLSearchParams({ seed: seedInput.value, x: chunkX, z: chunkZ, radius: 4, snow: snowInput.checked ? '1' : '0' });
+      const selected = selectedFeatureLayers();
+      const query = new URLSearchParams({ seed: seedInput.value, x: chunkX, z: chunkZ, radius: 4, snow: snowInput.checked ? '1' : '0', layers: selected.join(',') });
+      generationParameters = query;
       try {
-        const featureQuery = new URLSearchParams(query);
-        featureQuery.set('layers', 'ores,trees,vegetation,dungeons,liquids');
-        const [response, featureResponse] = await Promise.all([
-          fetch(`/map?${query}`),
-          fetch(`/features?${featureQuery}`)
-        ]);
-        if (!response.ok || !featureResponse.ok) throw new Error(`HTTP ${response.status}/${featureResponse.status}`);
-        [region, featureRegion] = await Promise.all([response.json(), featureResponse.json()]);
+        const response = await fetch(`/map?${query}`);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        region = await response.json();
+        featureRegion = region;
+        loadedFeatureLayers = new Set(selected);
         offsetX = 0; offsetZ = 0; zoom = Math.max(2, Math.min(5, Math.floor(Math.min(canvas.clientWidth / region.width, canvas.clientHeight / region.depth))));
         status.textContent = `Seed ${seedInput.value || '0'} · ${region.width}×${region.depth} blocks · ${featureRegion.features.length} feature points · world ${worldX}, ${worldZ} · chunk ${chunkX}, ${chunkZ}`;
         draw();
@@ -219,10 +228,34 @@
       }
     }
 
+    async function loadMissingFeatures() {
+      if (!generationParameters || !featureRegion) return;
+      const missing = selectedFeatureLayers().filter(layer => !loadedFeatureLayers.has(layer));
+      if (missing.length === 0) {
+        draw();
+        return;
+      }
+      status.textContent = `Finding ${missing.join(', ')}…`;
+      const query = new URLSearchParams(generationParameters);
+      query.set('layers', missing.join(','));
+      try {
+        const response = await fetch(`/features?${query}`);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const found = await response.json();
+        featureRegion.features.push(...found.features);
+        missing.forEach(layer => loadedFeatureLayers.add(layer));
+        status.textContent = `Seed ${seedInput.value || '0'} · ${region.width}×${region.depth} blocks · ${featureRegion.features.length} feature points`;
+        draw();
+      } catch (error) {
+        status.textContent = `Feature query failed: ${error.message}`;
+      }
+    }
+
     document.getElementById('generate').addEventListener('click', generate);
     seedInput.addEventListener('keydown', event => { if (event.key === 'Enter') generate(); });
     [centerXInput, centerZInput].forEach(input => input.addEventListener('input', updateCoordinateTranslation));
-    [gridInput, shadeInput, ...featureInputs].forEach(input => input.addEventListener('change', draw));
+    [gridInput, shadeInput].forEach(input => input.addEventListener('change', draw));
+    featureInputs.forEach(input => input.addEventListener('change', loadMissingFeatures));
     snowInput.addEventListener('change', generate);
     window.addEventListener('resize', resize);
     canvas.addEventListener('mousedown', event => { drag = { x: event.clientX, z: event.clientY, offsetX, offsetZ }; canvas.classList.add('dragging'); });

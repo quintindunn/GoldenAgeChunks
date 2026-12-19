@@ -12,6 +12,9 @@ The current milestone ports the terrain and noise path from the `a1.0.4` branch 
 - a top-down surface map using the original terrain, cave, and population algorithms;
 - a populated-chunk API covering a1.0.4 ores, dungeons, trees, flowers, mushrooms,
   liquid springs, and snow placement;
+- a feature query API for world-space ore, tree, vegetation, dungeon, and liquid
+  points across arbitrary chunk ranges; the web viewer requests only enabled
+  overlay layers and shares the population pass with the surface map;
 - an explicit a1.0.4 `snowCovered` setting for the frozen water layer. It defaults to off because the original game stores that world-level flag in `level.dat` rather than deriving it from the seed.
 
 Biomes, slime chunks, monoliths, Far Lands, additional versions, and other overlays are intentionally separate future milestones.
