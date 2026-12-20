@@ -183,6 +183,28 @@ impl PopulationWorld {
         })
     }
 
+    /// Return the legacy saved sky-light value used by WorldGenLakes. This
+    /// is intentionally different from `can_see_sky`: alpha's light map gives
+    /// leaves opacity one, so a dense canopy can reduce a column to zero even
+    /// though leaves are not opaque for tree placement.
+    pub(crate) fn saved_sky_light_value(&self, x: i32, y: i32, z: i32) -> u8 {
+        if y < 0 {
+            return 0;
+        }
+        if y >= 128 {
+            return 15;
+        }
+        let mut height = 127;
+        while height >= 0 && light_opacity(self.get(x, height, z)) == 0 {
+            height -= 1;
+        }
+        let height = height + 1;
+        if y >= height {
+            return 15;
+        }
+        0
+    }
+
     /// Return the initial skylight value used by alpha's mushroom placement.
     /// This is intentionally calculated per candidate because it is only
     /// enabled for an explicit mushroom-light query.
@@ -625,11 +647,11 @@ pub(crate) fn generate_lake(
                         lake_y + local_y as i32 - 1,
                         origin_z + local_z as i32,
                     ) == BLOCK_DIRT
-                    && world.can_see_sky(
+                    && world.saved_sky_light_value(
                         origin_x + local_x as i32,
                         lake_y + local_y as i32,
                         origin_z + local_z as i32,
-                    )
+                    ) > 0
                 {
                     world.set(
                         origin_x + local_x as i32,
