@@ -45,6 +45,7 @@ fn main() -> io::Result<()> {
         Some("a1.0.15") => MinecraftVersion::A1015,
         Some("a1.0.17_02") => MinecraftVersion::A1017_02,
         Some("a1.2.3") => MinecraftVersion::A123,
+        Some("a1.2.6") => MinecraftVersion::A126,
         _ => MinecraftVersion::A104,
     };
     let process_mushroom_light = args.next().as_deref() == Some("mushroom_light");

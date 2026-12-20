@@ -39,8 +39,9 @@ behavior.
 | `a1.0.6`, `a1.0.6_01`, `a1.0.6_03`, `a1.0.7`, `a1.0.8_01`, `a1.0.9`, `a1.0.10`, `a1.0.11`, `a1.0.12`, `a1.0.13` | Same-named Rust version | Full byte-for-byte terrain and population matrix |
 | `a1.0.13_01-1038`, `a1.0.13_01-1444`, `a1.0.14-1603`, `a1.0.14-1659`, `a1.0.16`, `a1.0.16_01`, `a1.0.16_02`, `a1.0.17_03`, `a1.0.17_04`, `a1.1.0-101847`, `a1.1.1`, `a1.1.2`, `a1.1.2_01` | Reference-only | Full reference harness; port or verified alias pending |
 | `a1.0.15`, `a1.0.17_02` | Same-named Rust version | Full byte-for-byte terrain and population matrix |
-| `a1.2.3` | Same-named Rust version | Full terrain/non-fluid population matrix; biome climate and alpha-specific snow are included |
-| `a1.2.3`, `a1.2.3_01-0958`, `a1.2.3_02`, `a1.2.3_04`, `a1.2.5`, `a1.2.6` | Reference-only | Full reference harness; new biome terrain path pending |
+| `a1.2.3` | `a1.2.3` | Full terrain/non-fluid population matrix; biome climate and alpha-specific snow are included |
+| `a1.2.3_01-0958`, `a1.2.3_02`, `a1.2.3_04`, `a1.2.5` | No generation change | Source-checked against `a1.2.3`; no separate generator or tests needed |
+| `a1.2.6` | `a1.2.6` | Full terrain and population matrix; adds lakes and preserves the alpha 1.2 population RNG sequence |
 
 ## Monolith boundary
 

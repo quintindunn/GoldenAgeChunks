@@ -6,9 +6,9 @@ use crate::constants::*;
 use crate::features::{chunk_seed, collect_feature_points, surface_from_blocks};
 use crate::noise::{JavaRandom, NoiseBuffers, NoiseGeneratorOctaves};
 use crate::population::{
-    generate_cactus, generate_clay, generate_dungeon, generate_flower, generate_liquid,
-    generate_minable, generate_pumpkin, generate_reeds, generate_tree, skip_clay, skip_minable,
-    skip_reeds, PopulationStage, PopulationWorld,
+    generate_cactus, generate_clay, generate_dungeon, generate_flower, generate_lake,
+    generate_liquid, generate_minable, generate_pumpkin, generate_reeds, generate_tree, skip_clay,
+    skip_minable, skip_reeds, PopulationStage, PopulationWorld,
 };
 use crate::types::*;
 
@@ -208,7 +208,7 @@ impl A104TerrainGenerator {
         replace_surface: bool,
         tile_size: i32,
     ) -> Vec<(i32, i32, Vec<u8>)> {
-        if self.version == MinecraftVersion::A123 {
+        if self.version.uses_a123_biomes() {
             let mut result = Vec::with_capacity(coordinates.len());
             for (x, z) in coordinates {
                 self.rand.set_seed(chunk_seed(x, z));
@@ -338,7 +338,24 @@ impl A104TerrainGenerator {
 
         let origin_x = chunk_x * 16;
         let origin_z = chunk_z * 16;
-        let a123_biome = (self.version == MinecraftVersion::A123).then(|| {
+        if self.version == MinecraftVersion::A126 {
+            if self.rand.next_int(4) == 0 {
+                let x = origin_x + self.rand.next_int(16) + 8;
+                let y = self.rand.next_int(128);
+                let z = origin_z + self.rand.next_int(16) + 8;
+                generate_lake(world, &mut self.rand, x, y, z, BLOCK_WATER_STILL);
+            }
+            if self.rand.next_int(8) == 0 {
+                let x = origin_x + self.rand.next_int(16) + 8;
+                let y_bound = self.rand.next_int(120) + 8;
+                let y = self.rand.next_int(y_bound);
+                let z = origin_z + self.rand.next_int(16) + 8;
+                if y < 64 || self.rand.next_int(10) == 0 {
+                    generate_lake(world, &mut self.rand, x, y, z, 11);
+                }
+            }
+        }
+        let a123_biome = self.version.uses_a123_biomes().then(|| {
             self.biome_manager
                 .load_block_generator_data(origin_x + 16, origin_z + 16, 1, 1)[0]
         });
@@ -455,8 +472,7 @@ impl A104TerrainGenerator {
         if self.rand.next_int(10) == 0 {
             tree_count += 1;
         }
-        let use_big_tree = (self.version.uses_a106_population()
-            || self.version == MinecraftVersion::A123)
+        let use_big_tree = (self.version.uses_a106_population() || self.version.uses_a123_biomes())
             && self.rand.next_int(10) == 0;
         let rainforest_big_tree =
             a123_biome.is_some_and(|biome| biome.is_rainforest()) && self.rand.next_int(3) == 0;
@@ -545,7 +561,7 @@ impl A104TerrainGenerator {
         if stage == PopulationStage::Reeds {
             return;
         }
-        if self.version == MinecraftVersion::A123 {
+        if self.version.uses_a123_biomes() {
             if self.rand.next_int(32) == 0 {
                 let x = origin_x + self.rand.next_int(16) + 8;
                 let y = self.rand.next_int(128);
@@ -578,7 +594,7 @@ impl A104TerrainGenerator {
                 x,
                 y,
                 z,
-                if self.version == MinecraftVersion::A123 {
+                if self.version.uses_a123_biomes() {
                     // Alpha 1.2's waterStill constant is block id 8.
                     BLOCK_WATER_MOVING
                 } else {
@@ -598,7 +614,7 @@ impl A104TerrainGenerator {
                 x,
                 y,
                 z,
-                if self.version == MinecraftVersion::A123 {
+                if self.version.uses_a123_biomes() {
                     // Alpha 1.2's lavaStill constant is block id 10.
                     BLOCK_LAVA_MOVING
                 } else {
@@ -606,7 +622,7 @@ impl A104TerrainGenerator {
                 },
             );
         }
-        if self.version == MinecraftVersion::A123 {
+        if self.version.uses_a123_biomes() {
             let temperatures = self
                 .biome_manager
                 .temperatures(origin_x + 8, origin_z + 8, 16, 16);
@@ -646,7 +662,8 @@ impl A104TerrainGenerator {
                         | MinecraftVersion::A1013
                         | MinecraftVersion::A1015
                         | MinecraftVersion::A1017_02
-                        | MinecraftVersion::A123 => world.top_solid_or_liquid_height(x, z),
+                        | MinecraftVersion::A123
+                        | MinecraftVersion::A126 => world.top_solid_or_liquid_height(x, z),
                     };
                     if y > 0
                         && y < 128

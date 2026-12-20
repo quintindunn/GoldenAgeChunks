@@ -474,6 +474,176 @@ fn is_water(block: u8) -> bool {
     matches!(block, BLOCK_WATER_MOVING | BLOCK_WATER_STILL)
 }
 
+fn is_liquid(block: u8) -> bool {
+    matches!(
+        block,
+        BLOCK_WATER_MOVING | BLOCK_WATER_STILL | BLOCK_LAVA_MOVING | 11
+    )
+}
+
+fn is_lake_solid(block: u8) -> bool {
+    !matches!(
+        block,
+        BLOCK_AIR
+            | BLOCK_WATER_MOVING
+            | BLOCK_WATER_STILL
+            | BLOCK_LAVA_MOVING
+            | 11
+            | 6
+            | 31
+            | 32
+            | BLOCK_YELLOW_FLOWER
+            | BLOCK_RED_FLOWER
+            | BLOCK_BROWN_MUSHROOM
+            | BLOCK_RED_MUSHROOM
+            | 50
+            | 51
+            | 55
+            | 59
+            | 63
+            | 64
+            | 68
+            | 69
+            | 75
+            | 76
+            | 77
+            | BLOCK_SNOW
+            | BLOCK_REED
+    )
+}
+
+/// Reproduce alpha 1.2.6's ellipsoid lake generator.
+pub(crate) fn generate_lake(
+    world: &mut PopulationWorld,
+    random: &mut JavaRandom,
+    x: i32,
+    y: i32,
+    z: i32,
+    liquid: u8,
+) -> bool {
+    let origin_x = x - 8;
+    let origin_z = z - 8;
+    let mut lake_y = y;
+    while lake_y > 0 && world.get(origin_x, lake_y, origin_z) == BLOCK_AIR {
+        lake_y -= 1;
+    }
+    lake_y -= 4;
+
+    let mut mask = [false; 16 * 16 * 8];
+    let ellipsoid_count = random.next_int(4) + 4;
+    for _ in 0..ellipsoid_count {
+        let size_x = random.next_double() * 6.0 + 3.0;
+        let size_y = random.next_double() * 4.0 + 2.0;
+        let size_z = random.next_double() * 6.0 + 3.0;
+        let center_x = random.next_double() * (16.0 - size_x - 2.0) + 1.0 + size_x / 2.0;
+        let center_y = random.next_double() * (8.0 - size_y - 4.0) + 2.0 + size_y / 2.0;
+        let center_z = random.next_double() * (16.0 - size_z - 2.0) + 1.0 + size_z / 2.0;
+        for local_x in 1..15 {
+            for local_z in 1..15 {
+                for local_y in 1..7 {
+                    let dx = (local_x as f64 - center_x) / (size_x / 2.0);
+                    let dy = (local_y as f64 - center_y) / (size_y / 2.0);
+                    let dz = (local_z as f64 - center_z) / (size_z / 2.0);
+                    if dx * dx + dy * dy + dz * dz < 1.0 {
+                        mask[(local_x * 16 + local_z) * 8 + local_y] = true;
+                    }
+                }
+            }
+        }
+    }
+
+    for local_x in 0..16 {
+        for local_z in 0..16 {
+            for local_y in 0..8 {
+                let index = (local_x * 16 + local_z) * 8 + local_y;
+                let edge = !mask[index]
+                    && ((local_x < 15 && mask[((local_x + 1) * 16 + local_z) * 8 + local_y])
+                        || (local_x > 0 && mask[((local_x - 1) * 16 + local_z) * 8 + local_y])
+                        || (local_z < 15 && mask[(local_x * 16 + local_z + 1) * 8 + local_y])
+                        || (local_z > 0 && mask[(local_x * 16 + local_z - 1) * 8 + local_y])
+                        || (local_y < 7 && mask[(local_x * 16 + local_z) * 8 + local_y + 1])
+                        || (local_y > 0 && mask[(local_x * 16 + local_z) * 8 + local_y - 1]));
+                if !edge {
+                    continue;
+                }
+                let block = world.get(
+                    origin_x + local_x as i32,
+                    lake_y + local_y as i32,
+                    origin_z + local_z as i32,
+                );
+                if local_y >= 4 && is_liquid(block) {
+                    return false;
+                }
+                if local_y < 4 && !is_lake_solid(block) && block != liquid {
+                    return false;
+                }
+            }
+        }
+    }
+
+    for local_x in 0..16 {
+        for local_z in 0..16 {
+            for local_y in 0..8 {
+                if mask[(local_x * 16 + local_z) * 8 + local_y] {
+                    world.set(
+                        origin_x + local_x as i32,
+                        lake_y + local_y as i32,
+                        origin_z + local_z as i32,
+                        if local_y >= 4 { BLOCK_AIR } else { liquid },
+                    );
+                }
+            }
+        }
+    }
+
+    // WorldGenLakes uses setBlockWithNotify. In this alpha runtime, placing a
+    // neighboring block notifies stationary fluids and turns them into their
+    // flowing counterparts before the next population feature runs. Preserve
+    // that observable block state without simulating the later fluid ticks.
+    let flowing_liquid = liquid.saturating_sub(1);
+    for local_x in 0..16 {
+        for local_z in 0..16 {
+            for local_y in 0..4 {
+                if mask[(local_x * 16 + local_z) * 8 + local_y] {
+                    world.set(
+                        origin_x + local_x as i32,
+                        lake_y + local_y as i32,
+                        origin_z + local_z as i32,
+                        flowing_liquid,
+                    );
+                }
+            }
+        }
+    }
+
+    for local_x in 0..16 {
+        for local_z in 0..16 {
+            for local_y in 4..8 {
+                if mask[(local_x * 16 + local_z) * 8 + local_y]
+                    && world.get(
+                        origin_x + local_x as i32,
+                        lake_y + local_y as i32 - 1,
+                        origin_z + local_z as i32,
+                    ) == BLOCK_DIRT
+                    && world.can_see_sky(
+                        origin_x + local_x as i32,
+                        lake_y + local_y as i32,
+                        origin_z + local_z as i32,
+                    )
+                {
+                    world.set(
+                        origin_x + local_x as i32,
+                        lake_y + local_y as i32 - 1,
+                        origin_z + local_z as i32,
+                        BLOCK_GRASS,
+                    );
+                }
+            }
+        }
+    }
+    true
+}
+
 pub(crate) fn generate_liquid(
     world: &mut PopulationWorld,
     _random: &mut JavaRandom,

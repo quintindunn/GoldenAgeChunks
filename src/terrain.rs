@@ -7,7 +7,7 @@ use crate::types::{SurfaceCell, SurfaceRegion, SurfaceView};
 
 impl A104TerrainGenerator {
     pub(crate) fn generate_terrain(&mut self, chunk_x: i32, chunk_z: i32, blocks: &mut [u8]) {
-        if self.version == crate::types::MinecraftVersion::A123 {
+        if self.version.uses_a123_biomes() {
             self.generate_terrain_a123(chunk_x, chunk_z, blocks);
             return;
         }
@@ -59,7 +59,7 @@ impl A104TerrainGenerator {
         width_chunks: u32,
         depth_chunks: u32,
     ) -> SurfaceRegion {
-        if self.version == crate::types::MinecraftVersion::A123 {
+        if self.version.uses_a123_biomes() {
             let mut cells = Vec::with_capacity(
                 width_chunks as usize * depth_chunks as usize * CHUNK_SIZE * CHUNK_SIZE,
             );
@@ -140,7 +140,7 @@ impl A104TerrainGenerator {
         depth_chunks: u32,
         sample_step: u32,
     ) -> SurfaceView {
-        if self.version == crate::types::MinecraftVersion::A123 {
+        if self.version.uses_a123_biomes() {
             return self.generate_a123_surface_view(
                 min_chunk_x,
                 min_chunk_z,
@@ -902,8 +902,7 @@ impl A104TerrainGenerator {
                                 let local_z = z_segment * 4 + z_step;
                                 let mut block = BLOCK_AIR;
                                 if local_y < 64 {
-                                    let alpha_ice = self.version
-                                        == crate::types::MinecraftVersion::A123
+                                    let alpha_ice = self.version.uses_a123_biomes()
                                         && local_y >= 63
                                         && self.biome_manager.temperature[local_x * 16 + local_z]
                                             < 0.5;
@@ -934,7 +933,7 @@ impl A104TerrainGenerator {
     }
 
     pub(crate) fn replace_surface_blocks(&mut self, chunk_x: i32, chunk_z: i32, blocks: &mut [u8]) {
-        if self.version == crate::types::MinecraftVersion::A123 {
+        if self.version.uses_a123_biomes() {
             self.replace_surface_blocks_a123(chunk_x, chunk_z, blocks);
             return;
         }

@@ -231,7 +231,8 @@ fn a105_version_is_selectable_and_keeps_verified_terrain_output() {
             "a1.0.13",
             "a1.0.15",
             "a1.0.17_02",
-            "a1.2.3"
+            "a1.2.3",
+            "a1.2.6"
         ]
     );
     let a104 = render_map_query(
@@ -292,7 +293,8 @@ fn a10601_version_is_selectable_and_keeps_a106_generation() {
             "a1.0.13",
             "a1.0.15",
             "a1.0.17_02",
-            "a1.2.3"
+            "a1.2.3",
+            "a1.2.6"
         ]
     );
     let a106 = render_map_query(
