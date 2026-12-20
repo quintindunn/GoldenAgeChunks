@@ -203,7 +203,9 @@ unrelated population work. For monoliths, use
 
 `GenerationOptions { process_mushroom_light: true }` enables the alpha light
 threshold during mushroom placement. It is only applied when `Vegetation` is
-one of the requested layers; the default APIs leave it disabled.
+one of the requested layers; the default APIs leave it disabled. The enabled
+path reproduces alpha's legacy block-light initialization from y=31 as well as
+the normal vertical sky-light scan, which matters for mushrooms inside caves.
 
 ## HTTP API
 

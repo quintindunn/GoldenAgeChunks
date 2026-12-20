@@ -113,8 +113,29 @@ impl A104TerrainGenerator {
     /// to spill across chunk borders, so the four population origins that can
     /// affect the requested chunk are applied to a small terrain-backed world.
     pub fn generate_populated_chunk(&mut self, chunk_x: i32, chunk_z: i32) -> ChunkBlocks {
-        let mut world =
-            self.generate_populated_world(chunk_x, chunk_z, 1, 1, PopulationStage::Liquids);
+        self.generate_populated_chunk_with_options(chunk_x, chunk_z, GenerationOptions::default())
+    }
+
+    /// Generate one populated chunk with optional feature-specific work.
+    ///
+    /// This is primarily useful to callers that need the complete block array
+    /// rather than an overlay query, such as differential validators. The
+    /// default `generate_populated_chunk` path remains unchanged and keeps
+    /// mushroom-light processing disabled.
+    pub fn generate_populated_chunk_with_options(
+        &mut self,
+        chunk_x: i32,
+        chunk_z: i32,
+        options: GenerationOptions,
+    ) -> ChunkBlocks {
+        let mut world = self.generate_populated_world_with_options(
+            chunk_x,
+            chunk_z,
+            1,
+            1,
+            PopulationStage::Liquids,
+            options,
+        );
 
         ChunkBlocks {
             chunk_x,

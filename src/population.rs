@@ -194,14 +194,32 @@ impl PopulationWorld {
             return 15;
         }
 
-        let mut light = 15u8;
+        // Alpha's `ChunkProviderLoadOrGenerate` initializes a block-light
+        // column from y=31 before population. Mushroom placement queries the
+        // combined block-light/skylight value, so this legacy column must be
+        // included even when the location is inside an otherwise unlit cave.
+        // This is intentionally separate from the normal sky scan: the old
+        // engine's initial block-light pass is not physically accurate, but it
+        // is part of the generation result we reproduce.
+        let mut legacy_block_light = 0u8;
+        if y >= 31 {
+            legacy_block_light = 15;
+            for level in 31..=y {
+                let opacity = light_opacity(self.get(x, level, z)).max(1);
+                legacy_block_light = legacy_block_light.saturating_sub(opacity);
+                legacy_block_light =
+                    legacy_block_light.max(block_light_value(self.get(x, level, z)));
+            }
+        }
+
+        let mut sky_light = 15u8;
         for level in (y + 1)..128 {
-            light = light.saturating_sub(light_opacity(self.get(x, level, z)));
-            if light == 0 {
+            sky_light = sky_light.saturating_sub(light_opacity(self.get(x, level, z)));
+            if sky_light == 0 {
                 break;
             }
         }
-        light
+        sky_light.max(legacy_block_light)
     }
 }
 
@@ -251,6 +269,19 @@ fn light_opacity(block: u8) -> u8 {
         BLOCK_LEAVES => 1,
         BLOCK_WATER_MOVING | BLOCK_WATER_STILL | BLOCK_ICE => 3,
         _ => 15,
+    }
+}
+
+fn block_light_value(block: u8) -> u8 {
+    match block {
+        BLOCK_LAVA_MOVING | 11 | 89 | 91 => 15,
+        50 => 15,
+        51 => 15,
+        62 => 14,
+        74 => 10,
+        76 => 7,
+        BLOCK_BROWN_MUSHROOM => 2,
+        _ => 0,
     }
 }
 

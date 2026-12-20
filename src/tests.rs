@@ -41,6 +41,18 @@ fn mushroom_light_value_applies_alpha_opacity_threshold() {
 }
 
 #[test]
+fn mushroom_light_value_includes_alpha_initial_block_light_column() {
+    let mut world = PopulationWorld::new(0, 0, 1, 1);
+    world.insert_chunk(0, 0, vec![0; 16 * 16 * 128]);
+
+    // ChunkProviderLoadOrGenerate seeds the old block-light map from y=31,
+    // even in a cave. This is why a1.2.3 rejects a mushroom at light 14.
+    world.set(2, 33, 2, BLOCK_STONE);
+    assert_eq!(world.mushroom_light_value(2, 31, 2), 14);
+    assert_eq!(world.mushroom_light_value(2, 32, 2), 13);
+}
+
+#[test]
 fn text_seed_uses_java_hash_code() {
     assert_eq!(parse_seed("hello"), 99_162_322);
     assert_eq!(parse_seed("12345"), 12_345);
