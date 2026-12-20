@@ -112,6 +112,43 @@ fn exact_map_path_keeps_overlay_points_and_full_resolution() {
 }
 
 #[test]
+fn mushroom_light_is_opt_in_and_only_runs_for_vegetation() {
+    let mut found_difference = false;
+    for seed in [-987654321, -1, 0, 1, 1234, 12345, 867664123] {
+        let without_light = render_features_query(&format!(
+            "version=a1.2.3&seed={seed}&x=0&z=0&radius=4&layers=vegetation&feature_stride=1"
+        ));
+        let with_light = render_features_query(&format!(
+            "version=a1.2.3&seed={seed}&x=0&z=0&radius=4&layers=vegetation&feature_stride=1&mushroom_light=1"
+        ));
+        if with_light != without_light {
+            found_difference = true;
+            break;
+        }
+    }
+    assert!(
+        found_difference,
+        "mushroom_light should affect a vegetation query"
+    );
+
+    let explicitly_disabled = render_features_query(
+        "version=a1.2.3&seed=12345&x=0&z=0&radius=4&layers=vegetation&feature_stride=1&mushroom_light=0",
+    );
+    let default = render_features_query(
+        "version=a1.2.3&seed=12345&x=0&z=0&radius=4&layers=vegetation&feature_stride=1",
+    );
+    assert_eq!(explicitly_disabled, default);
+
+    let trees_without_light = render_features_query(
+        "version=a1.2.3&seed=12345&x=1&z=-1&radius=1&layers=trees&feature_stride=1",
+    );
+    let trees_with_light = render_features_query(
+        "version=a1.2.3&seed=12345&x=1&z=-1&radius=1&layers=trees&feature_stride=1&mushroom_light=1",
+    );
+    assert_eq!(trees_with_light, trees_without_light);
+}
+
+#[test]
 fn monolith_overlay_finds_seed_1234_reference_location() {
     let features =
         render_features_query("version=a1.0.4&seed=1234&x=-629&z=-122&radius=1&layers=monoliths");
@@ -193,7 +230,8 @@ fn a105_version_is_selectable_and_keeps_verified_terrain_output() {
             "a1.0.12",
             "a1.0.13",
             "a1.0.15",
-            "a1.0.17_02"
+            "a1.0.17_02",
+            "a1.2.3"
         ]
     );
     let a104 = render_map_query(
@@ -253,7 +291,8 @@ fn a10601_version_is_selectable_and_keeps_a106_generation() {
             "a1.0.12",
             "a1.0.13",
             "a1.0.15",
-            "a1.0.17_02"
+            "a1.0.17_02",
+            "a1.2.3"
         ]
     );
     let a106 = render_map_query(

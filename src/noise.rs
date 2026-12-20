@@ -7,6 +7,15 @@ pub(crate) struct NoiseGeneratorOctaves {
     generators: Vec<NoiseGeneratorPerlin>,
 }
 
+/// The 2-D simplex octave generator used by the alpha 1.2 biome manager.
+/// This is deliberately separate from the 3-D Perlin octave generator: the
+/// old client used `NoiseGeneratorOctaves2`, whose simplex gradient table and
+/// octave scaling are observably different.
+#[derive(Clone)]
+pub(crate) struct NoiseGeneratorOctaves2 {
+    generators: Vec<NoiseGeneratorSimplex2>,
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct NoiseBuffers {
     pub(crate) noise1: Vec<f64>,
@@ -47,6 +56,44 @@ impl NoiseGeneratorOctaves {
         );
     }
 
+    /// Alpha's `func_4109_a` uses the Java horizontal-only branch when the
+    /// requested vertical size is one. Keep this opt-in so the established
+    /// pre-a1.2 paths retain their existing behavior.
+    pub(crate) fn generate_noise_octaves_into_single_layer(
+        &mut self,
+        x: f64,
+        y: f64,
+        z: f64,
+        x_size: usize,
+        z_size: usize,
+        x_scale: f64,
+        z_scale: f64,
+        result: &mut Vec<f64>,
+    ) {
+        result.resize(x_size * z_size, 0.0);
+        result.fill(0.0);
+        let mut amplitude = 1.0;
+        for generator in &self.generators {
+            generator.populate_noise_array(
+                result,
+                x,
+                y,
+                z,
+                x_size,
+                1,
+                z_size,
+                x_scale * amplitude,
+                1.0,
+                z_scale * amplitude,
+                amplitude,
+                1,
+                1,
+                true,
+            );
+            amplitude /= 2.0;
+        }
+    }
+
     pub(crate) fn generate_noise_octaves_into_spaced(
         &mut self,
         x: f64,
@@ -80,6 +127,7 @@ impl NoiseGeneratorOctaves {
                 amplitude,
                 x_step,
                 z_step,
+                false,
             );
             amplitude /= 2.0;
         }
@@ -120,6 +168,7 @@ impl NoiseGeneratorOctaves {
                 x_step,
                 y_step,
                 z_step,
+                false,
             );
             amplitude /= 2.0;
         }
@@ -141,11 +190,166 @@ impl NoiseGeneratorOctaves {
         let mut result = 0.0;
         let mut amplitude = 1.0;
         for generator in &self.generators {
-            result += generator.generate_noise(x * amplitude, 0.0, z * amplitude)
-                / amplitude;
+            result += generator.generate_noise(x * amplitude, 0.0, z * amplitude) / amplitude;
             amplitude /= 2.0;
         }
         result
+    }
+}
+
+impl NoiseGeneratorOctaves2 {
+    pub(crate) fn new(rand: &mut JavaRandom, octaves: usize) -> Self {
+        let mut generators = Vec::with_capacity(octaves);
+        for _ in 0..octaves {
+            generators.push(NoiseGeneratorSimplex2::new(rand));
+        }
+        Self { generators }
+    }
+
+    pub(crate) fn generate_into(
+        &mut self,
+        x: f64,
+        z: f64,
+        x_size: usize,
+        z_size: usize,
+        x_scale: f64,
+        z_scale: f64,
+        persistence: f64,
+    ) -> Vec<f64> {
+        let mut result = vec![0.0; x_size * z_size];
+        let mut coordinate_scale = 1.0;
+        let mut amplitude = 1.0;
+        for generator in &self.generators {
+            generator.add_to(
+                &mut result,
+                x,
+                z,
+                x_size,
+                z_size,
+                x_scale / 1.5 * coordinate_scale,
+                z_scale / 1.5 * coordinate_scale,
+                0.55 / amplitude,
+            );
+            coordinate_scale *= persistence;
+            amplitude *= 0.5;
+        }
+        result
+    }
+}
+
+#[derive(Clone)]
+struct NoiseGeneratorSimplex2 {
+    permutations: [i32; 512],
+    x_coord: f64,
+    y_coord: f64,
+}
+
+impl NoiseGeneratorSimplex2 {
+    fn new(rand: &mut JavaRandom) -> Self {
+        let mut permutations = [0; 512];
+        for (index, value) in permutations.iter_mut().take(256).enumerate() {
+            *value = index as i32;
+        }
+        let x_coord = rand.next_double() * 256.0;
+        let y_coord = rand.next_double() * 256.0;
+        let _z_coord = rand.next_double() * 256.0;
+        for index in 0..256 {
+            let swap_index = index + rand.next_int(256 - index as i32) as usize;
+            permutations.swap(index, swap_index);
+            permutations[index + 256] = permutations[index];
+        }
+        Self {
+            permutations,
+            x_coord,
+            y_coord,
+        }
+    }
+
+    fn add_to(
+        &self,
+        result: &mut [f64],
+        x: f64,
+        z: f64,
+        x_size: usize,
+        z_size: usize,
+        x_scale: f64,
+        z_scale: f64,
+        amplitude: f64,
+    ) {
+        const GRADIENTS: [[i32; 3]; 12] = [
+            [1, 1, 0],
+            [-1, 1, 0],
+            [1, -1, 0],
+            [-1, -1, 0],
+            [1, 0, 1],
+            [-1, 0, 1],
+            [1, 0, -1],
+            [-1, 0, -1],
+            [0, 1, 1],
+            [0, -1, 1],
+            [0, 1, -1],
+            [0, -1, -1],
+        ];
+        const F2: f64 = 0.5 * (1.7320508075688772 - 1.0);
+        const G2: f64 = (3.0 - 1.7320508075688772) / 6.0;
+
+        let mut index = 0;
+        for x_index in 0..x_size {
+            let sample_x = (x + x_index as f64) * x_scale + self.x_coord;
+            for z_index in 0..z_size {
+                let sample_z = (z + z_index as f64) * z_scale + self.y_coord;
+                let skew = (sample_x + sample_z) * F2;
+                // NoiseGenerator2's historical floor helper is not the
+                // mathematical floor used by the 3-D Perlin generator: for
+                // non-positive integral values it subtracts one as well.
+                let cell_x = simplex_floor(sample_x + skew);
+                let cell_z = simplex_floor(sample_z + skew);
+                let unskew = (cell_x + cell_z) as f64 * G2;
+                let offset_x = sample_x - (cell_x as f64 - unskew);
+                let offset_z = sample_z - (cell_z as f64 - unskew);
+                let (step_x, step_z) = if offset_x > offset_z { (1, 0) } else { (0, 1) };
+                let offset_1x = offset_x - step_x as f64 + G2;
+                let offset_1z = offset_z - step_z as f64 + G2;
+                let offset_2x = offset_x - 1.0 + 2.0 * G2;
+                let offset_2z = offset_z - 1.0 + 2.0 * G2;
+                let hash_x = cell_x & 255;
+                let hash_z = cell_z & 255;
+                let gradient_0 = (self.permutations
+                    [(hash_x + self.permutations[hash_z as usize]) as usize]
+                    % 12) as usize;
+                let gradient_1 = (self.permutations
+                    [(hash_x + step_x + self.permutations[(hash_z + step_z) as usize]) as usize]
+                    % 12) as usize;
+                let gradient_2 = (self.permutations
+                    [(hash_x + 1 + self.permutations[(hash_z + 1) as usize]) as usize]
+                    % 12) as usize;
+                result[index] += 70.0
+                    * amplitude
+                    * (simplex_corner(offset_x, offset_z, GRADIENTS[gradient_0])
+                        + simplex_corner(offset_1x, offset_1z, GRADIENTS[gradient_1])
+                        + simplex_corner(offset_2x, offset_2z, GRADIENTS[gradient_2]));
+                index += 1;
+            }
+        }
+    }
+}
+
+fn simplex_corner(x: f64, z: f64, gradient: [i32; 3]) -> f64 {
+    let attenuation = 0.5 - x * x - z * z;
+    if attenuation < 0.0 {
+        0.0
+    } else {
+        let attenuation = attenuation * attenuation;
+        attenuation * attenuation * (gradient[0] as f64 * x + gradient[1] as f64 * z)
+    }
+}
+
+fn simplex_floor(value: f64) -> i32 {
+    let truncated = value as i32;
+    if value > 0.0 {
+        truncated
+    } else {
+        truncated - 1
     }
 }
 
@@ -194,10 +398,24 @@ impl NoiseGeneratorPerlin {
         amplitude: f64,
         x_step: usize,
         z_step: usize,
+        single_layer_horizontal: bool,
     ) {
         self.populate_noise_array_with_y_step(
-            result, x, y, z, x_size, y_size, z_size, x_scale, y_scale, z_scale, amplitude,
-            x_step, 1, z_step,
+            result,
+            x,
+            y,
+            z,
+            x_size,
+            y_size,
+            z_size,
+            x_scale,
+            y_scale,
+            z_scale,
+            amplitude,
+            x_step,
+            1,
+            z_step,
+            single_layer_horizontal,
         );
     }
 
@@ -217,7 +435,63 @@ impl NoiseGeneratorPerlin {
         x_step: usize,
         y_step: usize,
         z_step: usize,
+        single_layer_horizontal: bool,
     ) {
+        // The old Java implementation has a separate y_size == 1 path. It
+        // intentionally ignores the generator's y offset and samples the
+        // horizontal gradients with y=0; using the general 3-D interpolation
+        // path here changes alpha terrain noise even though there is only one
+        // vertical sample.
+        if y_size == 1 && single_layer_horizontal {
+            let inverse_amplitude = 1.0 / amplitude;
+            let mut index = 0;
+            for x_index in 0..x_size {
+                let x_coord = (x + x_index as f64 * x_step as f64) * x_scale + self.x_coord;
+                let x_floor = x_coord.floor() as i32;
+                let x_hash = x_floor & 255;
+                let x_fraction = x_coord - x_floor as f64;
+                let x_fade = fade(x_fraction);
+                for z_index in 0..z_size {
+                    let z_coord = (z + z_index as f64 * z_step as f64) * z_scale + self.z_coord;
+                    let z_floor = z_coord.floor() as i32;
+                    let z_hash = z_floor & 255;
+                    let z_fraction = z_coord - z_floor as f64;
+                    let z_fade = fade(z_fraction);
+                    let a = self.permutations[x_hash as usize];
+                    let b = self.permutations[a as usize] + z_hash;
+                    let c = self.permutations[(x_hash + 1) as usize];
+                    let d = self.permutations[c as usize] + z_hash;
+                    let lower = lerp(
+                        x_fade,
+                        grad(self.permutations[b as usize], x_fraction, 0.0, z_fraction),
+                        grad(
+                            self.permutations[d as usize],
+                            x_fraction - 1.0,
+                            0.0,
+                            z_fraction,
+                        ),
+                    );
+                    let upper = lerp(
+                        x_fade,
+                        grad(
+                            self.permutations[b as usize + 1],
+                            x_fraction,
+                            0.0,
+                            z_fraction - 1.0,
+                        ),
+                        grad(
+                            self.permutations[d as usize + 1],
+                            x_fraction - 1.0,
+                            0.0,
+                            z_fraction - 1.0,
+                        ),
+                    );
+                    result[index] += lerp(z_fade, lower, upper) * inverse_amplitude;
+                    index += 1;
+                }
+            }
+            return;
+        }
         let inverse_amplitude = 1.0 / amplitude;
         let mut index = 0;
         let mut previous_y = -1;

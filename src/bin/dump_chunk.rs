@@ -1,4 +1,4 @@
-use seedmap::{A104TerrainGenerator, MinecraftVersion};
+use seedmap::{A104TerrainGenerator, GenerationOptions, MinecraftVersion};
 use std::env;
 use std::io::{self, Write};
 
@@ -44,12 +44,20 @@ fn main() -> io::Result<()> {
         Some("a1.0.13") => MinecraftVersion::A1013,
         Some("a1.0.15") => MinecraftVersion::A1015,
         Some("a1.0.17_02") => MinecraftVersion::A1017_02,
+        Some("a1.2.3") => MinecraftVersion::A123,
         _ => MinecraftVersion::A104,
     };
+    let process_mushroom_light = args.next().as_deref() == Some("mushroom_light");
 
     let mut generator = A104TerrainGenerator::with_version(seed, version, snow_covered);
     let chunk = if populated {
-        generator.generate_populated_chunk(chunk_x, chunk_z)
+        generator.generate_populated_chunk_with_options(
+            chunk_x,
+            chunk_z,
+            GenerationOptions {
+                process_mushroom_light,
+            },
+        )
     } else {
         generator.generate_chunk_blocks(chunk_x, chunk_z)
     };
@@ -60,7 +68,9 @@ fn required_argument(args: &mut impl Iterator<Item = String>, name: &str) -> io:
     args.next().ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
-            format!("usage: dump-chunk <seed> <chunk x> <chunk z> [snow: 0|1]; missing {name}"),
+        format!(
+            "usage: dump-chunk <seed> <chunk x> <chunk z> [snow: 0|1] [populated] [version] [mushroom_light]; missing {name}"
+        ),
         )
     })
 }

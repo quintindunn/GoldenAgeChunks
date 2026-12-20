@@ -39,6 +39,7 @@ fn main() {
         "a1.0.13",
         "a1.0.15",
         "a1.0.17_02",
+        "a1.2.3",
     ];
     let mut results = Vec::with_capacity(cases.len() * versions.len());
 
@@ -171,39 +172,20 @@ fn benchmark_cases() -> Vec<BenchmarkCase> {
 fn generator_for(version: &str, seed: i64) -> A104TerrainGenerator {
     match version {
         "a1.0.4" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A104, false),
-        "a1.0.5-2149" => {
-            A104TerrainGenerator::with_version(seed, MinecraftVersion::A105, false)
-        }
+        "a1.0.5-2149" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A105, false),
         "a1.0.6" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A106, false),
-        "a1.0.6_01" => {
-            A104TerrainGenerator::with_version(seed, MinecraftVersion::A10601, false)
-        }
-        "a1.0.6_03" => {
-            A104TerrainGenerator::with_version(seed, MinecraftVersion::A10603, false)
-        }
+        "a1.0.6_01" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A10601, false),
+        "a1.0.6_03" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A10603, false),
         "a1.0.7" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A107, false),
-        "a1.0.8_01" => {
-            A104TerrainGenerator::with_version(seed, MinecraftVersion::A10801, false)
-        }
+        "a1.0.8_01" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A10801, false),
         "a1.0.9" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A109, false),
-        "a1.0.10" => {
-            A104TerrainGenerator::with_version(seed, MinecraftVersion::A1010, false)
-        }
-        "a1.0.11" => {
-            A104TerrainGenerator::with_version(seed, MinecraftVersion::A1011, false)
-        }
-        "a1.0.12" => {
-            A104TerrainGenerator::with_version(seed, MinecraftVersion::A1012, false)
-        }
-        "a1.0.13" => {
-            A104TerrainGenerator::with_version(seed, MinecraftVersion::A1013, false)
-        }
-        "a1.0.15" => {
-            A104TerrainGenerator::with_version(seed, MinecraftVersion::A1015, false)
-        }
-        "a1.0.17_02" => {
-            A104TerrainGenerator::with_version(seed, MinecraftVersion::A1017_02, false)
-        }
+        "a1.0.10" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A1010, false),
+        "a1.0.11" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A1011, false),
+        "a1.0.12" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A1012, false),
+        "a1.0.13" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A1013, false),
+        "a1.0.15" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A1015, false),
+        "a1.0.17_02" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A1017_02, false),
+        "a1.2.3" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A123, false),
         _ => panic!("unsupported benchmark version: {version}"),
     }
 }

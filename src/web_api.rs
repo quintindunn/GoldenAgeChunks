@@ -1,9 +1,9 @@
 //! The JSON map endpoints shared by the small HTTP server and integration tests.
 
-use crate::{parse_seed, A104TerrainGenerator, FeatureLayer, MinecraftVersion};
+use crate::{parse_seed, A104TerrainGenerator, FeatureLayer, GenerationOptions, MinecraftVersion};
 use std::collections::HashMap;
 
-pub const SUPPORTED_VERSIONS: [&str; 14] = [
+pub const SUPPORTED_VERSIONS: [&str; 15] = [
     "a1.0.4",
     "a1.0.5",
     "a1.0.6",
@@ -18,6 +18,7 @@ pub const SUPPORTED_VERSIONS: [&str; 14] = [
     "a1.0.13",
     "a1.0.15",
     "a1.0.17_02",
+    "a1.2.3",
 ];
 
 pub fn render_map_query(query: &str) -> String {
@@ -40,6 +41,7 @@ pub fn render_map_query(query: &str) -> String {
     let snow_covered = snow_parameter(&parameters);
     let diameter = radius * 2;
     let layers = requested_feature_layers(&parameters, false);
+    let generation_options = mushroom_light_options(&parameters, &layers);
     let mut generator = generator_for_version(version, seed, snow_covered);
     let min_chunk_x = center_x - radius as i32;
     let min_chunk_z = center_z - radius as i32;
@@ -62,23 +64,25 @@ pub fn render_map_query(query: &str) -> String {
             .and_then(|value| value.parse::<u32>().ok())
             .unwrap_or(sample_step)
             .clamp(1, 64);
-        let features = generator.query_features_sampled(
+        let features = generator.query_features_sampled_with_options(
             min_chunk_x,
             min_chunk_z,
             diameter,
             diameter,
             &layers,
             feature_stride,
+            generation_options,
         );
         return view.to_json_with_features(&features);
     }
 
-    let (region, features) = generator.generate_populated_region_with_features(
+    let (region, features) = generator.generate_populated_region_with_features_with_options(
         min_chunk_x,
         min_chunk_z,
         diameter,
         diameter,
         &layers,
+        generation_options,
     );
     region.to_json_with_features(&features)
 }
@@ -101,6 +105,7 @@ pub fn render_features_query(query: &str) -> String {
         .unwrap_or(4)
         .clamp(1, 256);
     let layers = requested_feature_layers(&parameters, true);
+    let generation_options = mushroom_light_options(&parameters, &layers);
     let feature_stride = parameters
         .get("feature_stride")
         .and_then(|value| value.parse::<u32>().ok())
@@ -109,21 +114,23 @@ pub fn render_features_query(query: &str) -> String {
     let diameter = radius * 2;
     let mut generator = generator_for_version(version, seed, snow_parameter(&parameters));
     let features = if feature_stride > 1 {
-        generator.query_features_sampled(
+        generator.query_features_sampled_with_options(
             center_x - radius as i32,
             center_z - radius as i32,
             diameter,
             diameter,
             &layers,
             feature_stride,
+            generation_options,
         )
     } else {
-        generator.query_features(
+        generator.query_features_with_options(
             center_x - radius as i32,
             center_z - radius as i32,
             diameter,
             diameter,
             &layers,
+            generation_options,
         )
     };
     features.to_json()
@@ -145,37 +152,22 @@ fn requested_version(parameters: &HashMap<String, String>) -> &'static str {
         Some("a1.0.13") => SUPPORTED_VERSIONS[11],
         Some("a1.0.15") => SUPPORTED_VERSIONS[12],
         Some("a1.0.17_02") => SUPPORTED_VERSIONS[13],
+        Some("a1.2.3") => SUPPORTED_VERSIONS[14],
         _ => SUPPORTED_VERSIONS[0],
     }
 }
 
 fn generator_for_version(version: &str, seed: i64, snow_covered: bool) -> A104TerrainGenerator {
     match version {
-        "a1.0.4" => A104TerrainGenerator::with_version(
-            seed,
-            MinecraftVersion::A104,
-            snow_covered,
-        ),
-        "a1.0.5" => A104TerrainGenerator::with_version(
-            seed,
-            MinecraftVersion::A105,
-            snow_covered,
-        ),
-        "a1.0.6" => A104TerrainGenerator::with_version(
-            seed,
-            MinecraftVersion::A106,
-            snow_covered,
-        ),
-        "a1.0.6_01" => A104TerrainGenerator::with_version(
-            seed,
-            MinecraftVersion::A10601,
-            snow_covered,
-        ),
-        "a1.0.6_03" => A104TerrainGenerator::with_version(
-            seed,
-            MinecraftVersion::A10603,
-            snow_covered,
-        ),
+        "a1.0.4" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A104, snow_covered),
+        "a1.0.5" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A105, snow_covered),
+        "a1.0.6" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A106, snow_covered),
+        "a1.0.6_01" => {
+            A104TerrainGenerator::with_version(seed, MinecraftVersion::A10601, snow_covered)
+        }
+        "a1.0.6_03" => {
+            A104TerrainGenerator::with_version(seed, MinecraftVersion::A10603, snow_covered)
+        }
         "a1.0.7" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A107, snow_covered),
         "a1.0.8_01" => {
             A104TerrainGenerator::with_version(seed, MinecraftVersion::A10801, snow_covered)
@@ -199,6 +191,7 @@ fn generator_for_version(version: &str, seed: i64, snow_covered: bool) -> A104Te
         "a1.0.17_02" => {
             A104TerrainGenerator::with_version(seed, MinecraftVersion::A1017_02, snow_covered)
         }
+        "a1.2.3" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A123, snow_covered),
         _ => unreachable!("version was normalized before generator creation"),
     }
 }
@@ -208,6 +201,19 @@ fn snow_parameter(parameters: &HashMap<String, String>) -> bool {
         parameters.get("snow").map(String::as_str),
         Some("1") | Some("true")
     )
+}
+
+fn mushroom_light_options(
+    parameters: &HashMap<String, String>,
+    layers: &[FeatureLayer],
+) -> GenerationOptions {
+    GenerationOptions {
+        process_mushroom_light: layers.contains(&FeatureLayer::Vegetation)
+            && matches!(
+                parameters.get("mushroom_light").map(String::as_str),
+                Some("1") | Some("true")
+            ),
+    }
 }
 
 fn requested_feature_layers(

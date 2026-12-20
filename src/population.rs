@@ -113,7 +113,8 @@ impl PopulationWorld {
         let chunk_z = z >> 4;
         if let Some(index) = self.chunk_index(chunk_x, chunk_z) {
             let blocks = &mut self.chunks[index];
-            blocks[block_index((x & 15) as usize, y as usize, (z & 15) as usize)] = block;
+            let block_index = block_index((x & 15) as usize, y as usize, (z & 15) as usize);
+            blocks[block_index] = block;
         }
     }
 
@@ -176,7 +177,49 @@ impl PopulationWorld {
     }
 
     pub(crate) fn can_see_sky(&self, x: i32, y: i32, z: i32) -> bool {
-        (y..128).all(|level| !is_opaque_block(self.get(x, level, z)))
+        (y..128).all(|level| {
+            let block = self.get(x, level, z);
+            !is_opaque_block(block)
+        })
+    }
+
+    /// Return the initial skylight value used by alpha's mushroom placement.
+    /// This is intentionally calculated per candidate because it is only
+    /// enabled for an explicit mushroom-light query.
+    pub(crate) fn mushroom_light_value(&self, x: i32, y: i32, z: i32) -> u8 {
+        if y < 0 {
+            return 0;
+        }
+        if y >= 128 {
+            return 15;
+        }
+
+        // Alpha's `ChunkProviderLoadOrGenerate` initializes a block-light
+        // column from y=31 before population. Mushroom placement queries the
+        // combined block-light/skylight value, so this legacy column must be
+        // included even when the location is inside an otherwise unlit cave.
+        // This is intentionally separate from the normal sky scan: the old
+        // engine's initial block-light pass is not physically accurate, but it
+        // is part of the generation result we reproduce.
+        let mut legacy_block_light = 0u8;
+        if y >= 31 {
+            legacy_block_light = 15;
+            for level in 31..=y {
+                let opacity = light_opacity(self.get(x, level, z)).max(1);
+                legacy_block_light = legacy_block_light.saturating_sub(opacity);
+                legacy_block_light =
+                    legacy_block_light.max(block_light_value(self.get(x, level, z)));
+            }
+        }
+
+        let mut sky_light = 15u8;
+        for level in (y + 1)..128 {
+            sky_light = sky_light.saturating_sub(light_opacity(self.get(x, level, z)));
+            if sky_light == 0 {
+                break;
+            }
+        }
+        sky_light.max(legacy_block_light)
     }
 }
 
@@ -216,6 +259,30 @@ fn is_opaque_block(block: u8) -> bool {
             block,
             BLOCK_LEAVES | BLOCK_ICE | BLOCK_CHEST | BLOCK_MOB_SPAWNER
         )
+}
+
+fn light_opacity(block: u8) -> u8 {
+    match block {
+        BLOCK_AIR | 6 | 31 | 32 | BLOCK_YELLOW_FLOWER | BLOCK_RED_FLOWER | BLOCK_BROWN_MUSHROOM
+        | BLOCK_RED_MUSHROOM | 50 | 51 | 55 | 59 | 63 | 64 | 68 | 69 | 75 | 76 | 77 | 78
+        | BLOCK_REED => 0,
+        BLOCK_LEAVES => 1,
+        BLOCK_WATER_MOVING | BLOCK_WATER_STILL | BLOCK_ICE => 3,
+        _ => 15,
+    }
+}
+
+fn block_light_value(block: u8) -> u8 {
+    match block {
+        BLOCK_LAVA_MOVING | 11 | 89 | 91 => 15,
+        50 => 15,
+        51 => 15,
+        62 => 14,
+        74 => 10,
+        76 => 7,
+        BLOCK_BROWN_MUSHROOM => 2,
+        _ => 0,
+    }
 }
 
 pub(crate) fn generate_minable(
@@ -293,8 +360,7 @@ pub(crate) fn generate_clay(
         let center_y = y0 + (y1 - y0) * t;
         let center_z = z0 as f64 + (z1 as f64 - z0 as f64) * t;
         let random_radius = random.next_double() * count as f64 / 16.0;
-        let radius_x = (sin_table(step as f32 * std::f32::consts::PI / count as f32) + 1.0)
-            as f64
+        let radius_x = (sin_table(step as f32 * std::f32::consts::PI / count as f32) + 1.0) as f64
             * random_radius
             + 1.0;
         let radius_y = radius_x;
@@ -311,13 +377,7 @@ pub(crate) fn generate_clay(
                     let ny = (block_y as f64 + 0.5 - center_y) / (radius_y / 2.0);
                     let nz = (block_z as f64 + 0.5 - center_z) / (radius_x / 2.0);
                     if nx * nx + ny * ny + nz * nz < 1.0 {
-                        world.replace_if_block(
-                            block_x,
-                            block_y,
-                            block_z,
-                            BLOCK_SAND,
-                            BLOCK_CLAY,
-                        );
+                        world.replace_if_block(block_x, block_y, block_z, BLOCK_SAND, BLOCK_CLAY);
                     }
                 }
             }
@@ -448,6 +508,7 @@ pub(crate) fn generate_flower(
     y: i32,
     z: i32,
     flower: u8,
+    process_mushroom_light: bool,
 ) {
     for _ in 0..64 {
         let px = x + random.next_int(8) - random.next_int(8);
@@ -455,7 +516,12 @@ pub(crate) fn generate_flower(
         let pz = z + random.next_int(8) - random.next_int(8);
         let ground = world.get(px, py - 1, pz);
         let can_stay = if flower == BLOCK_BROWN_MUSHROOM || flower == BLOCK_RED_MUSHROOM {
-            is_opaque_block(ground) && !world.can_see_sky(px, py, pz)
+            is_opaque_block(ground)
+                && if process_mushroom_light {
+                    world.mushroom_light_value(px, py, pz) <= 13
+                } else {
+                    !world.can_see_sky(px, py, pz)
+                }
         } else {
             (ground == BLOCK_GRASS || ground == BLOCK_DIRT) && world.can_see_sky(px, py, pz)
         };
@@ -465,7 +531,13 @@ pub(crate) fn generate_flower(
     }
 }
 
-pub(crate) fn generate_cactus(world: &mut PopulationWorld, random: &mut JavaRandom, x: i32, y: i32, z: i32) {
+pub(crate) fn generate_cactus(
+    world: &mut PopulationWorld,
+    random: &mut JavaRandom,
+    x: i32,
+    y: i32,
+    z: i32,
+) {
     for _ in 0..10 {
         let px = x + random.next_int(8) - random.next_int(8);
         let py = y + random.next_int(4) - random.next_int(4);
@@ -489,6 +561,26 @@ pub(crate) fn generate_cactus(world: &mut PopulationWorld, random: &mut JavaRand
             if horizontal_clear && (below == BLOCK_CACTUS || below == BLOCK_SAND) {
                 world.set(px, block_y, pz, BLOCK_CACTUS);
             }
+        }
+    }
+}
+
+pub(crate) fn generate_pumpkin(
+    world: &mut PopulationWorld,
+    random: &mut JavaRandom,
+    x: i32,
+    y: i32,
+    z: i32,
+) {
+    for _ in 0..64 {
+        let px = x + random.next_int(8) - random.next_int(8);
+        let py = y + random.next_int(4) - random.next_int(4);
+        let pz = z + random.next_int(8) - random.next_int(8);
+        if world.get(px, py, pz) == BLOCK_AIR
+            && world.get(px, py - 1, pz) == BLOCK_GRASS
+            && !world.is_solid(px, py, pz)
+        {
+            world.set(px, py, pz, BLOCK_PUMPKIN);
         }
     }
 }
@@ -645,6 +737,14 @@ pub(crate) fn generate_dungeon(
                                 }
                             }
                             7 => random.next_int(100) == 0,
+                            9 => {
+                                if random.next_int(10) == 0 {
+                                    random.next_int(2);
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
                             _ => false,
                         };
                         if has_item {

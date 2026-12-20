@@ -5,17 +5,19 @@
 //! of making the web viewer the source of truth: future versions and tools can
 //! query chunks directly without going through HTTP.
 
-mod caves;
 mod big_tree;
+mod biome;
+mod caves;
 mod constants;
 mod features;
 mod generator;
-mod noise;
 mod monoliths;
+mod noise;
 mod population;
 mod render;
 mod seed;
 mod terrain;
+mod terrain_a123;
 mod types;
 pub mod web_api;
 

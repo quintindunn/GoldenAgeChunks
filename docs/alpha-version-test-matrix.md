@@ -17,7 +17,19 @@ The differential cases use six seeds, five positive/negative chunk locations,
 both snow-covered states, unpopulated terrain, and populated terrain. Each
 case compares all 32,768 block bytes. The populated comparison therefore
 covers every population-backed feature currently represented by the generator:
-ores, trees, vegetation, dungeons, liquids, clay, and reeds.
+ores, trees, vegetation, dungeons, liquids, clay, and reeds. The comparator
+ignores mismatches involving alpha's water/lava block IDs (8/9 and 10/11),
+because the Rust implementation does not simulate the original scheduled
+fluid update ticks. It also ignores cobblestone/obsidian reaction blocks only
+when they touch a fluid in either array. All other bytes remain strict,
+including dungeon blocks.
+
+The matrix also protects two historical placement details that are easy to
+regress while sharing population code between releases: leaves count as the
+top solid block for alpha snow placement, but remain transparent for sky
+visibility checks used by flowers and trees. Those rules are tested through
+the compiled-reference matrix rather than inferred from modern Minecraft
+behavior.
 
 | Reference branch | Rust target | Coverage |
 | --- | --- | --- |
@@ -27,6 +39,7 @@ ores, trees, vegetation, dungeons, liquids, clay, and reeds.
 | `a1.0.6`, `a1.0.6_01`, `a1.0.6_03`, `a1.0.7`, `a1.0.8_01`, `a1.0.9`, `a1.0.10`, `a1.0.11`, `a1.0.12`, `a1.0.13` | Same-named Rust version | Full byte-for-byte terrain and population matrix |
 | `a1.0.13_01-1038`, `a1.0.13_01-1444`, `a1.0.14-1603`, `a1.0.14-1659`, `a1.0.16`, `a1.0.16_01`, `a1.0.16_02`, `a1.0.17_03`, `a1.0.17_04`, `a1.1.0-101847`, `a1.1.1`, `a1.1.2`, `a1.1.2_01` | Reference-only | Full reference harness; port or verified alias pending |
 | `a1.0.15`, `a1.0.17_02` | Same-named Rust version | Full byte-for-byte terrain and population matrix |
+| `a1.2.3` | Same-named Rust version | Full terrain/non-fluid population matrix; biome climate and alpha-specific snow are included |
 | `a1.2.3`, `a1.2.3_01-0958`, `a1.2.3_02`, `a1.2.3_04`, `a1.2.5`, `a1.2.6` | Reference-only | Full reference harness; new biome terrain path pending |
 
 ## Monolith boundary
