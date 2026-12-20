@@ -120,6 +120,13 @@ pub enum FeatureLayer {
     Reeds,
 }
 
+/// Optional work that can be enabled for feature queries.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GenerationOptions {
+    /// Evaluate Minecraft's light threshold when placing mushrooms.
+    pub process_mushroom_light: bool,
+}
+
 impl FeatureLayer {
     pub const ALL: [Self; 8] = [
         Self::Ores,

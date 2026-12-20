@@ -153,6 +153,10 @@ pub fn query_chunk_features(
     &mut self, chunk_x: i32, chunk_z: i32,
     layers: &[FeatureLayer],
 ) -> FeatureRegion
+pub fn query_chunk_features_with_options(
+    &mut self, chunk_x: i32, chunk_z: i32,
+    layers: &[FeatureLayer], options: GenerationOptions,
+) -> FeatureRegion
 pub fn query_features(
     &mut self, min_chunk_x: i32, min_chunk_z: i32,
     width_chunks: u32, depth_chunks: u32,
@@ -163,6 +167,22 @@ pub fn query_features_sampled(
     width_chunks: u32, depth_chunks: u32,
     layers: &[FeatureLayer], chunk_stride: u32,
 ) -> FeatureRegion
+pub fn query_features_sampled_with_options(
+    &mut self, min_chunk_x: i32, min_chunk_z: i32,
+    width_chunks: u32, depth_chunks: u32,
+    layers: &[FeatureLayer], chunk_stride: u32,
+    options: GenerationOptions,
+) -> FeatureRegion
+pub fn query_features_with_options(
+    &mut self, min_chunk_x: i32, min_chunk_z: i32,
+    width_chunks: u32, depth_chunks: u32,
+    layers: &[FeatureLayer], options: GenerationOptions,
+) -> FeatureRegion
+pub fn generate_populated_region_with_features_with_options(
+    &mut self, min_chunk_x: i32, min_chunk_z: i32,
+    width_chunks: u32, depth_chunks: u32,
+    layers: &[FeatureLayer], options: GenerationOptions,
+) -> (SurfaceRegion, FeatureRegion)
 pub fn is_monolith_at(&self, world_x: i32, world_z: i32) -> bool
 ```
 
@@ -180,6 +200,10 @@ For a query that needs only dungeons, use `query_features` with
 unrelated population work. For monoliths, use
 `&[FeatureLayer::Monoliths]` or `is_monolith_at`; both use only the existing
 10-octave hill noise and 16-octave depth noise.
+
+`GenerationOptions { process_mushroom_light: true }` enables the alpha light
+threshold during mushroom placement. It is only applied when `Vegetation` is
+one of the requested layers; the default APIs leave it disabled.
 
 ## HTTP API
 
@@ -206,6 +230,7 @@ The HTTP server is intentionally local and is not an external service.
 | `layers` | endpoint-specific | Comma-separated feature layers. |
 | `snow` | off | `snow=1` or `snow=true` enables the snow-covered world setting. |
 | `feature_stride` | `1` or `lod` | Sampling stride for non-structure overlays; clamped to `1..64`. |
+| `mushroom_light` | off | `mushroom_light=1` or `mushroom_light=true` enables mushroom light processing, but only when `vegetation` is requested. |
 
 `/map` also accepts `lod`, defaulting to `1` and clamped to `1..16`. At `lod=1`
 the response contains every surface column. At larger values it contains one

@@ -1,6 +1,6 @@
 //! The JSON map endpoints shared by the small HTTP server and integration tests.
 
-use crate::{parse_seed, A104TerrainGenerator, FeatureLayer, MinecraftVersion};
+use crate::{parse_seed, A104TerrainGenerator, FeatureLayer, GenerationOptions, MinecraftVersion};
 use std::collections::HashMap;
 
 pub const SUPPORTED_VERSIONS: [&str; 15] = [
@@ -41,6 +41,7 @@ pub fn render_map_query(query: &str) -> String {
     let snow_covered = snow_parameter(&parameters);
     let diameter = radius * 2;
     let layers = requested_feature_layers(&parameters, false);
+    let generation_options = mushroom_light_options(&parameters, &layers);
     let mut generator = generator_for_version(version, seed, snow_covered);
     let min_chunk_x = center_x - radius as i32;
     let min_chunk_z = center_z - radius as i32;
@@ -63,23 +64,25 @@ pub fn render_map_query(query: &str) -> String {
             .and_then(|value| value.parse::<u32>().ok())
             .unwrap_or(sample_step)
             .clamp(1, 64);
-        let features = generator.query_features_sampled(
+        let features = generator.query_features_sampled_with_options(
             min_chunk_x,
             min_chunk_z,
             diameter,
             diameter,
             &layers,
             feature_stride,
+            generation_options,
         );
         return view.to_json_with_features(&features);
     }
 
-    let (region, features) = generator.generate_populated_region_with_features(
+    let (region, features) = generator.generate_populated_region_with_features_with_options(
         min_chunk_x,
         min_chunk_z,
         diameter,
         diameter,
         &layers,
+        generation_options,
     );
     region.to_json_with_features(&features)
 }
@@ -102,6 +105,7 @@ pub fn render_features_query(query: &str) -> String {
         .unwrap_or(4)
         .clamp(1, 256);
     let layers = requested_feature_layers(&parameters, true);
+    let generation_options = mushroom_light_options(&parameters, &layers);
     let feature_stride = parameters
         .get("feature_stride")
         .and_then(|value| value.parse::<u32>().ok())
@@ -110,21 +114,23 @@ pub fn render_features_query(query: &str) -> String {
     let diameter = radius * 2;
     let mut generator = generator_for_version(version, seed, snow_parameter(&parameters));
     let features = if feature_stride > 1 {
-        generator.query_features_sampled(
+        generator.query_features_sampled_with_options(
             center_x - radius as i32,
             center_z - radius as i32,
             diameter,
             diameter,
             &layers,
             feature_stride,
+            generation_options,
         )
     } else {
-        generator.query_features(
+        generator.query_features_with_options(
             center_x - radius as i32,
             center_z - radius as i32,
             diameter,
             diameter,
             &layers,
+            generation_options,
         )
     };
     features.to_json()
@@ -195,6 +201,19 @@ fn snow_parameter(parameters: &HashMap<String, String>) -> bool {
         parameters.get("snow").map(String::as_str),
         Some("1") | Some("true")
     )
+}
+
+fn mushroom_light_options(
+    parameters: &HashMap<String, String>,
+    layers: &[FeatureLayer],
+) -> GenerationOptions {
+    GenerationOptions {
+        process_mushroom_light: layers.contains(&FeatureLayer::Vegetation)
+            && matches!(
+                parameters.get("mushroom_light").map(String::as_str),
+                Some("1") | Some("true")
+            ),
+    }
 }
 
 fn requested_feature_layers(

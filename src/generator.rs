@@ -133,6 +133,25 @@ impl A104TerrainGenerator {
         depth_chunks: u32,
         stage: PopulationStage,
     ) -> PopulationWorld {
+        self.generate_populated_world_with_options(
+            min_chunk_x,
+            min_chunk_z,
+            width_chunks,
+            depth_chunks,
+            stage,
+            GenerationOptions::default(),
+        )
+    }
+
+    fn generate_populated_world_with_options(
+        &mut self,
+        min_chunk_x: i32,
+        min_chunk_z: i32,
+        width_chunks: u32,
+        depth_chunks: u32,
+        stage: PopulationStage,
+        options: GenerationOptions,
+    ) -> PopulationWorld {
         let mut world = PopulationWorld::new(
             min_chunk_x - 1,
             min_chunk_z - 1,
@@ -156,7 +175,7 @@ impl A104TerrainGenerator {
         // observable when population edits overlap at chunk borders.
         for x in (min_chunk_x - 1)..max_chunk_x {
             for z in (min_chunk_z - 1)..max_chunk_z {
-                self.populate_one(x, z, &mut world, stage, None, None);
+                self.populate_one(x, z, &mut world, stage, None, None, options);
             }
         }
         world
@@ -284,6 +303,7 @@ impl A104TerrainGenerator {
         stage: PopulationStage,
         mut dungeon_points: Option<&mut Vec<FeaturePoint>>,
         dungeon_bounds: Option<(i32, i32, i32, i32)>,
+        options: GenerationOptions,
     ) {
         self.rand.set_seed(self.world_seed);
         let odd_x = self.rand.next_long() / 2 * 2 + 1;
@@ -440,19 +460,51 @@ impl A104TerrainGenerator {
 
         for _ in 0..2 {
             let (x, y, z) = self.next_population_position(origin_x, origin_z, 8, 128, 8);
-            generate_flower(world, &mut self.rand, x, y, z, BLOCK_YELLOW_FLOWER);
+            generate_flower(
+                world,
+                &mut self.rand,
+                x,
+                y,
+                z,
+                BLOCK_YELLOW_FLOWER,
+                options.process_mushroom_light,
+            );
         }
         if self.rand.next_int(2) == 0 {
             let (x, y, z) = self.next_population_position(origin_x, origin_z, 8, 128, 8);
-            generate_flower(world, &mut self.rand, x, y, z, BLOCK_RED_FLOWER);
+            generate_flower(
+                world,
+                &mut self.rand,
+                x,
+                y,
+                z,
+                BLOCK_RED_FLOWER,
+                options.process_mushroom_light,
+            );
         }
         if self.rand.next_int(4) == 0 {
             let (x, y, z) = self.next_population_position(origin_x, origin_z, 8, 128, 8);
-            generate_flower(world, &mut self.rand, x, y, z, BLOCK_BROWN_MUSHROOM);
+            generate_flower(
+                world,
+                &mut self.rand,
+                x,
+                y,
+                z,
+                BLOCK_BROWN_MUSHROOM,
+                options.process_mushroom_light,
+            );
         }
         if self.rand.next_int(8) == 0 {
             let (x, y, z) = self.next_population_position(origin_x, origin_z, 8, 128, 8);
-            generate_flower(world, &mut self.rand, x, y, z, BLOCK_RED_MUSHROOM);
+            generate_flower(
+                world,
+                &mut self.rand,
+                x,
+                y,
+                z,
+                BLOCK_RED_MUSHROOM,
+                options.process_mushroom_light,
+            );
         }
         if stage == PopulationStage::Vegetation {
             return;
@@ -667,6 +719,27 @@ impl A104TerrainGenerator {
         depth_chunks: u32,
         layers: &[FeatureLayer],
     ) -> (SurfaceRegion, FeatureRegion) {
+        self.generate_populated_region_with_features_with_options(
+            min_chunk_x,
+            min_chunk_z,
+            width_chunks,
+            depth_chunks,
+            layers,
+            GenerationOptions::default(),
+        )
+    }
+
+    /// Generate a populated map region and selected feature points with
+    /// optional mushroom-light processing.
+    pub fn generate_populated_region_with_features_with_options(
+        &mut self,
+        min_chunk_x: i32,
+        min_chunk_z: i32,
+        width_chunks: u32,
+        depth_chunks: u32,
+        layers: &[FeatureLayer],
+        options: GenerationOptions,
+    ) -> (SurfaceRegion, FeatureRegion) {
         let width_chunks = width_chunks.clamp(1, 512);
         let depth_chunks = depth_chunks.clamp(1, 512);
 
@@ -700,7 +773,7 @@ impl A104TerrainGenerator {
 
         let stage =
             PopulationStage::from_layers(&population_layers).unwrap_or(PopulationStage::Liquids);
-        let world = self.generate_populated_world(
+        let world = self.generate_populated_world_with_options(
             min_chunk_x,
             min_chunk_z,
             width_chunks,
@@ -709,6 +782,10 @@ impl A104TerrainGenerator {
                 PopulationStage::Liquids
             } else {
                 stage
+            },
+            GenerationOptions {
+                process_mushroom_light: options.process_mushroom_light
+                    && layers.contains(&FeatureLayer::Vegetation),
             },
         );
         let mut cells = Vec::with_capacity(
@@ -763,6 +840,17 @@ impl A104TerrainGenerator {
         self.query_features(chunk_x, chunk_z, 1, 1, layers)
     }
 
+    /// Query one chunk with optional mushroom-light work.
+    pub fn query_chunk_features_with_options(
+        &mut self,
+        chunk_x: i32,
+        chunk_z: i32,
+        layers: &[FeatureLayer],
+        options: GenerationOptions,
+    ) -> FeatureRegion {
+        self.query_features_with_options(chunk_x, chunk_z, 1, 1, layers, options)
+    }
+
     /// Query any rectangular chunk range for selected population features.
     /// The returned points use absolute world block coordinates and include
     /// their generation height, so callers can inspect or render them without
@@ -774,6 +862,26 @@ impl A104TerrainGenerator {
         width_chunks: u32,
         depth_chunks: u32,
         layers: &[FeatureLayer],
+    ) -> FeatureRegion {
+        self.query_features_with_options(
+            min_chunk_x,
+            min_chunk_z,
+            width_chunks,
+            depth_chunks,
+            layers,
+            GenerationOptions::default(),
+        )
+    }
+
+    /// Query any rectangular chunk range with optional mushroom-light work.
+    pub fn query_features_with_options(
+        &mut self,
+        min_chunk_x: i32,
+        min_chunk_z: i32,
+        width_chunks: u32,
+        depth_chunks: u32,
+        layers: &[FeatureLayer],
+        options: GenerationOptions,
     ) -> FeatureRegion {
         let width_chunks = width_chunks.clamp(1, 512);
         let depth_chunks = depth_chunks.clamp(1, 512);
@@ -813,7 +921,7 @@ impl A104TerrainGenerator {
             points.extend(monolith_points);
             let stage = PopulationStage::from_layers(&population_layers)
                 .unwrap_or(PopulationStage::Liquids);
-            let world = self.generate_populated_world(
+            let world = self.generate_populated_world_with_options(
                 min_chunk_x,
                 min_chunk_z,
                 width_chunks,
@@ -822,6 +930,10 @@ impl A104TerrainGenerator {
                     PopulationStage::Liquids
                 } else {
                     stage
+                },
+                GenerationOptions {
+                    process_mushroom_light: options.process_mushroom_light
+                        && layers.contains(&FeatureLayer::Vegetation),
                 },
             );
             for chunk_z in 0..depth_chunks {
@@ -892,6 +1004,7 @@ impl A104TerrainGenerator {
                         max_chunk_x * CHUNK_SIZE as i32,
                         max_chunk_z * CHUNK_SIZE as i32,
                     )),
+                    GenerationOptions::default(),
                 );
             }
         }
@@ -977,6 +1090,28 @@ impl A104TerrainGenerator {
         layers: &[FeatureLayer],
         chunk_stride: u32,
     ) -> FeatureRegion {
+        self.query_features_sampled_with_options(
+            min_chunk_x,
+            min_chunk_z,
+            width_chunks,
+            depth_chunks,
+            layers,
+            chunk_stride,
+            GenerationOptions::default(),
+        )
+    }
+
+    /// Query sampled overlays with optional mushroom-light work.
+    pub fn query_features_sampled_with_options(
+        &mut self,
+        min_chunk_x: i32,
+        min_chunk_z: i32,
+        width_chunks: u32,
+        depth_chunks: u32,
+        layers: &[FeatureLayer],
+        chunk_stride: u32,
+        options: GenerationOptions,
+    ) -> FeatureRegion {
         let width_chunks = width_chunks.clamp(1, 512);
         let depth_chunks = depth_chunks.clamp(1, 512);
         let chunk_stride = chunk_stride.clamp(1, 64) as i32;
@@ -989,12 +1124,13 @@ impl A104TerrainGenerator {
                 .collect::<Vec<_>>();
             if !exact_layers.is_empty() {
                 points.extend(
-                    self.query_features(
+                    self.query_features_with_options(
                         min_chunk_x,
                         min_chunk_z,
                         width_chunks,
                         depth_chunks,
                         &exact_layers,
+                        GenerationOptions::default(),
                     )
                     .points,
                 );
@@ -1019,7 +1155,7 @@ impl A104TerrainGenerator {
                 for local_x in (0..width_chunks as i32).step_by(chunk_stride as usize) {
                     let chunk_x = min_chunk_x + local_x;
                     let chunk_z = min_chunk_z + local_z;
-                    let mut world = self.generate_populated_world(
+                    let mut world = self.generate_populated_world_with_options(
                         chunk_x,
                         chunk_z,
                         1,
@@ -1028,6 +1164,10 @@ impl A104TerrainGenerator {
                             PopulationStage::Liquids
                         } else {
                             stage
+                        },
+                        GenerationOptions {
+                            process_mushroom_light: options.process_mushroom_light
+                                && layers.contains(&FeatureLayer::Vegetation),
                         },
                     );
                     let blocks = world

@@ -182,6 +182,27 @@ impl PopulationWorld {
             !is_opaque_block(block)
         })
     }
+
+    /// Return the initial skylight value used by alpha's mushroom placement.
+    /// This is intentionally calculated per candidate because it is only
+    /// enabled for an explicit mushroom-light query.
+    pub(crate) fn mushroom_light_value(&self, x: i32, y: i32, z: i32) -> u8 {
+        if y < 0 {
+            return 0;
+        }
+        if y >= 128 {
+            return 15;
+        }
+
+        let mut light = 15u8;
+        for level in (y + 1)..128 {
+            light = light.saturating_sub(light_opacity(self.get(x, level, z)));
+            if light == 0 {
+                break;
+            }
+        }
+        light
+    }
 }
 
 fn is_solid_block(block: u8) -> bool {
@@ -220,6 +241,17 @@ fn is_opaque_block(block: u8) -> bool {
             block,
             BLOCK_LEAVES | BLOCK_ICE | BLOCK_CHEST | BLOCK_MOB_SPAWNER
         )
+}
+
+fn light_opacity(block: u8) -> u8 {
+    match block {
+        BLOCK_AIR | 6 | 31 | 32 | BLOCK_YELLOW_FLOWER | BLOCK_RED_FLOWER | BLOCK_BROWN_MUSHROOM
+        | BLOCK_RED_MUSHROOM | 50 | 51 | 55 | 59 | 63 | 64 | 68 | 69 | 75 | 76 | 77 | 78
+        | BLOCK_REED => 0,
+        BLOCK_LEAVES => 1,
+        BLOCK_WATER_MOVING | BLOCK_WATER_STILL | BLOCK_ICE => 3,
+        _ => 15,
+    }
 }
 
 pub(crate) fn generate_minable(
@@ -445,6 +477,7 @@ pub(crate) fn generate_flower(
     y: i32,
     z: i32,
     flower: u8,
+    process_mushroom_light: bool,
 ) {
     for _ in 0..64 {
         let px = x + random.next_int(8) - random.next_int(8);
@@ -452,7 +485,12 @@ pub(crate) fn generate_flower(
         let pz = z + random.next_int(8) - random.next_int(8);
         let ground = world.get(px, py - 1, pz);
         let can_stay = if flower == BLOCK_BROWN_MUSHROOM || flower == BLOCK_RED_MUSHROOM {
-            is_opaque_block(ground) && !world.can_see_sky(px, py, pz)
+            is_opaque_block(ground)
+                && if process_mushroom_light {
+                    world.mushroom_light_value(px, py, pz) <= 13
+                } else {
+                    !world.can_see_sky(px, py, pz)
+                }
         } else {
             (ground == BLOCK_GRASS || ground == BLOCK_DIRT) && world.can_see_sky(px, py, pz)
         };

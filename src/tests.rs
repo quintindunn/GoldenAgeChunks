@@ -26,6 +26,21 @@ fn alpha_leaves_are_transparent_to_sky_but_count_as_top_solid_blocks() {
 }
 
 #[test]
+fn mushroom_light_value_applies_alpha_opacity_threshold() {
+    let mut world = PopulationWorld::new(0, 0, 1, 1);
+    world.insert_chunk(0, 0, vec![0; 16 * 16 * 128]);
+
+    world.set(2, 71, 2, BLOCK_LEAVES);
+    assert_eq!(world.mushroom_light_value(2, 70, 2), 14);
+
+    world.set(2, 72, 2, BLOCK_LEAVES);
+    assert_eq!(world.mushroom_light_value(2, 70, 2), 13);
+
+    world.set(2, 73, 2, BLOCK_STONE);
+    assert_eq!(world.mushroom_light_value(2, 70, 2), 0);
+}
+
+#[test]
 fn text_seed_uses_java_hash_code() {
     assert_eq!(parse_seed("hello"), 99_162_322);
     assert_eq!(parse_seed("12345"), 12_345);
