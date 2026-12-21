@@ -792,3 +792,420 @@ impl JavaRandom {
         ((self.next(32) as i64) << 32).wrapping_add(self.next(32) as i64)
     }
 }
+
+#[cfg(test)]
+mod f32_experiment {
+    use super::*;
+    use crate::generator::A104TerrainGenerator;
+    use std::hint::black_box;
+    use std::time::Instant;
+
+    fn fade32(value: f32) -> f32 {
+        value * value * value * (value * (value * 6.0 - 15.0) + 10.0)
+    }
+
+    fn lerp32(amount: f32, start: f32, end: f32) -> f32 {
+        start + amount * (end - start)
+    }
+
+    fn grad32(hash: i32, x: f32, y: f32, z: f32) -> f32 {
+        let value = hash & 15;
+        let first = if value < 8 { x } else { y };
+        let second = if value < 4 {
+            y
+        } else if value != 12 && value != 14 {
+            z
+        } else {
+            x
+        };
+        (if value & 1 == 0 { first } else { -first })
+            + if value & 2 == 0 { second } else { -second }
+    }
+
+    fn populate_noise_array_f32(
+        generator: &NoiseGeneratorPerlin,
+        result: &mut [f32],
+        x: f32,
+        y: f32,
+        z: f32,
+        x_size: usize,
+        y_size: usize,
+        z_size: usize,
+        x_scale: f32,
+        y_scale: f32,
+        z_scale: f32,
+        amplitude: f32,
+        x_step: usize,
+        z_step: usize,
+    ) {
+        let inverse_amplitude = 1.0f32 / amplitude;
+        let mut index = 0;
+        let mut previous_y = -1;
+        let mut x0 = 0.0f32;
+        let mut x1 = 0.0f32;
+        let mut x2 = 0.0f32;
+        let mut x3 = 0.0f32;
+
+        for x_index in 0..x_size {
+            let x_coord = (x + x_index as f32 * x_step as f32) * x_scale + generator.x_coord as f32;
+            let x_floor = x_coord.floor() as i32;
+            let x_hash = x_floor & 255;
+            let x_fraction = x_coord - x_floor as f32;
+            let x_fade = fade32(x_fraction);
+
+            for z_index in 0..z_size {
+                let z_coord =
+                    (z + z_index as f32 * z_step as f32) * z_scale + generator.z_coord as f32;
+                let z_floor = z_coord.floor() as i32;
+                let z_hash = z_floor & 255;
+                let z_fraction = z_coord - z_floor as f32;
+                let z_fade = fade32(z_fraction);
+
+                for y_index in 0..y_size {
+                    let y_coord = (y + y_index as f32) * y_scale + generator.y_coord as f32;
+                    let y_floor = y_coord.floor() as i32;
+                    let y_hash = y_floor & 255;
+                    let y_fraction = y_coord - y_floor as f32;
+                    let y_fade = fade32(y_fraction);
+
+                    if y_index == 0 || y_hash != previous_y {
+                        previous_y = y_hash;
+                        let a = generator.permutations[x_hash as usize] + y_hash;
+                        let b = generator.permutations[a as usize] + z_hash;
+                        let c = generator.permutations[a as usize + 1] + z_hash;
+                        let d = generator.permutations[(x_hash + 1) as usize] + y_hash;
+                        let e = generator.permutations[d as usize] + z_hash;
+                        let f = generator.permutations[d as usize + 1] + z_hash;
+                        x0 = lerp32(
+                            x_fade,
+                            grad32(
+                                generator.permutations[b as usize],
+                                x_fraction,
+                                y_fraction,
+                                z_fraction,
+                            ),
+                            grad32(
+                                generator.permutations[e as usize],
+                                x_fraction - 1.0,
+                                y_fraction,
+                                z_fraction,
+                            ),
+                        );
+                        x1 = lerp32(
+                            x_fade,
+                            grad32(
+                                generator.permutations[c as usize],
+                                x_fraction,
+                                y_fraction - 1.0,
+                                z_fraction,
+                            ),
+                            grad32(
+                                generator.permutations[f as usize],
+                                x_fraction - 1.0,
+                                y_fraction - 1.0,
+                                z_fraction,
+                            ),
+                        );
+                        x2 = lerp32(
+                            x_fade,
+                            grad32(
+                                generator.permutations[b as usize + 1],
+                                x_fraction,
+                                y_fraction,
+                                z_fraction - 1.0,
+                            ),
+                            grad32(
+                                generator.permutations[e as usize + 1],
+                                x_fraction - 1.0,
+                                y_fraction,
+                                z_fraction - 1.0,
+                            ),
+                        );
+                        x3 = lerp32(
+                            x_fade,
+                            grad32(
+                                generator.permutations[c as usize + 1],
+                                x_fraction,
+                                y_fraction - 1.0,
+                                z_fraction - 1.0,
+                            ),
+                            grad32(
+                                generator.permutations[f as usize + 1],
+                                x_fraction - 1.0,
+                                y_fraction - 1.0,
+                                z_fraction - 1.0,
+                            ),
+                        );
+                    }
+
+                    let y0 = lerp32(y_fade, x0, x1);
+                    let y1 = lerp32(y_fade, x2, x3);
+                    result[index] += lerp32(z_fade, y0, y1) * inverse_amplitude;
+                    index += 1;
+                }
+            }
+        }
+    }
+
+    fn generate_octaves_f32(
+        generator: &NoiseGeneratorOctaves,
+        x: f64,
+        y: f64,
+        z: f64,
+        x_size: usize,
+        y_size: usize,
+        z_size: usize,
+        x_scale: f64,
+        y_scale: f64,
+        z_scale: f64,
+        x_step: usize,
+        z_step: usize,
+    ) -> Vec<f32> {
+        let mut result = vec![0.0f32; x_size * y_size * z_size];
+        let mut amplitude = 1.0f32;
+        for perlin in &generator.generators {
+            populate_noise_array_f32(
+                perlin,
+                &mut result,
+                x as f32,
+                y as f32,
+                z as f32,
+                x_size,
+                y_size,
+                z_size,
+                x_scale as f32 * amplitude,
+                y_scale as f32 * amplitude,
+                z_scale as f32 * amplitude,
+                amplitude,
+                x_step,
+                z_step,
+            );
+            amplitude *= 0.5;
+        }
+        result
+    }
+
+    #[test]
+    fn compare_f32_noise_against_f64_for_radius_32_terrain_field() {
+        let x = -128;
+        let z = -128;
+        let x_size = 129;
+        let y_size = 17;
+        let z_size = 129;
+
+        let mut f64_generator = A104TerrainGenerator::new(0);
+        let start = Instant::now();
+        f64_generator.initialize_noise_field(x, 0, z, x_size, y_size, z_size);
+        let parallel_f64_elapsed = start.elapsed();
+        let f64_terrain = f64_generator.noise_buffers.terrain.clone();
+
+        let mut sequential_f64_generator = A104TerrainGenerator::new(0);
+        let start = Instant::now();
+        for (generator, x_scale, y_scale, z_scale, y_size_for_field) in [
+            (&mut sequential_f64_generator.noise_gen6, 1.0, 0.0, 1.0, 1),
+            (
+                &mut sequential_f64_generator.noise_gen7,
+                100.0,
+                0.0,
+                100.0,
+                1,
+            ),
+            (
+                &mut sequential_f64_generator.noise_gen3,
+                684.412 / 80.0,
+                684.412 / 160.0,
+                684.412 / 80.0,
+                y_size,
+            ),
+            (
+                &mut sequential_f64_generator.noise_gen1,
+                684.412,
+                684.412,
+                684.412,
+                y_size,
+            ),
+            (
+                &mut sequential_f64_generator.noise_gen2,
+                684.412,
+                684.412,
+                684.412,
+                y_size,
+            ),
+        ] {
+            let mut output = Vec::new();
+            generator.generate_noise_octaves_into_spaced(
+                x as f64,
+                0.0,
+                z as f64,
+                x_size,
+                y_size_for_field,
+                z_size,
+                x_scale,
+                y_scale,
+                z_scale,
+                1,
+                1,
+                &mut output,
+            );
+            black_box(output);
+        }
+        let sequential_f64_elapsed = start.elapsed();
+
+        let mut f32_generator = A104TerrainGenerator::new(0);
+        let start = Instant::now();
+        let n6 = generate_octaves_f32(
+            &f32_generator.noise_gen6,
+            x as f64,
+            0.0,
+            z as f64,
+            x_size,
+            1,
+            z_size,
+            1.0,
+            0.0,
+            1.0,
+            1,
+            1,
+        );
+        let n7 = generate_octaves_f32(
+            &f32_generator.noise_gen7,
+            x as f64,
+            0.0,
+            z as f64,
+            x_size,
+            1,
+            z_size,
+            100.0,
+            0.0,
+            100.0,
+            1,
+            1,
+        );
+        let n3 = generate_octaves_f32(
+            &f32_generator.noise_gen3,
+            x as f64,
+            0.0,
+            z as f64,
+            x_size,
+            y_size,
+            z_size,
+            684.412 / 80.0,
+            684.412 / 160.0,
+            684.412 / 80.0,
+            1,
+            1,
+        );
+        let n1 = generate_octaves_f32(
+            &f32_generator.noise_gen1,
+            x as f64,
+            0.0,
+            z as f64,
+            x_size,
+            y_size,
+            z_size,
+            684.412,
+            684.412,
+            684.412,
+            1,
+            1,
+        );
+        let n2 = generate_octaves_f32(
+            &f32_generator.noise_gen2,
+            x as f64,
+            0.0,
+            z as f64,
+            x_size,
+            y_size,
+            z_size,
+            684.412,
+            684.412,
+            684.412,
+            1,
+            1,
+        );
+        let f32_elapsed = start.elapsed();
+
+        let mut max_error = 0.0f64;
+        let mut sum_error = 0.0f64;
+        let mut sign_mismatches = 0usize;
+        let mut index = 0;
+        for x_index in 0..x_size {
+            for z_index in 0..z_size {
+                let mut scale = (n6[x_index * z_size + z_index] + 256.0) / 512.0;
+                if scale > 1.0 {
+                    scale = 1.0;
+                }
+                let mut variation = n7[x_index * z_size + z_index] / 8000.0;
+                if variation < 0.0 {
+                    variation = -variation;
+                }
+                variation = variation * 3.0 - 3.0;
+                if variation < 0.0 {
+                    variation /= 2.0;
+                    if variation < -1.0 {
+                        variation = -1.0;
+                    }
+                    variation /= 1.4;
+                    variation /= 2.0;
+                    scale = 0.0;
+                } else {
+                    if variation > 1.0 {
+                        variation = 1.0;
+                    }
+                    variation /= 6.0;
+                }
+                scale += 0.5;
+                variation = variation * y_size as f32 / 16.0;
+                let center = y_size as f32 / 2.0 + variation * 4.0;
+
+                for y_index in 0..y_size {
+                    let mut offset = (y_index as f32 - center) * 12.0 / scale;
+                    if offset < 0.0 {
+                        offset *= 4.0;
+                    }
+                    let lower = n1[index] / 512.0;
+                    let upper = n2[index] / 512.0;
+                    let blend = (n3[index] / 10.0 + 1.0) / 2.0;
+                    let mut density = if blend < 0.0 {
+                        lower
+                    } else if blend > 1.0 {
+                        upper
+                    } else {
+                        lower + (upper - lower) * blend
+                    };
+                    density -= offset;
+                    if y_index > y_size - 4 {
+                        let edge = (y_index - (y_size - 4)) as f32 / 3.0;
+                        density = density * (1.0 - edge) + -10.0 * edge;
+                    }
+                    let expected = f64_terrain[index];
+                    let error = (expected - density as f64).abs();
+                    max_error = max_error.max(error);
+                    sum_error += error;
+                    if (expected > 0.0) != (density > 0.0) {
+                        sign_mismatches += 1;
+                    }
+                    index += 1;
+                }
+            }
+        }
+
+        black_box(&mut f32_generator);
+        println!(
+            "f64={:.3} ms; scalar f32={:.3} ms; speedup={:.2}x; max abs density error={:.6e}; mean abs error={:.6e}; solid/air sign mismatches={}/{}",
+            parallel_f64_elapsed.as_secs_f64() * 1000.0,
+            f32_elapsed.as_secs_f64() * 1000.0,
+            sequential_f64_elapsed.as_secs_f64() / f32_elapsed.as_secs_f64(),
+            max_error,
+            sum_error / f64_terrain.len() as f64,
+            sign_mismatches,
+            f64_terrain.len(),
+        );
+        println!(
+            "sequential f64={:.3} ms; scalar f32={:.3} ms; sequential speedup={:.2}x",
+            sequential_f64_elapsed.as_secs_f64() * 1000.0,
+            f32_elapsed.as_secs_f64() * 1000.0,
+            sequential_f64_elapsed.as_secs_f64() / f32_elapsed.as_secs_f64(),
+        );
+    }
+}
