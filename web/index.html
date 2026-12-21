@@ -108,8 +108,7 @@
     const featureInputs = [...document.querySelectorAll('.feature-layer')];
     const sampledFeatureLayers = new Set(['ores', 'trees', 'vegetation', 'liquids', 'clay', 'reeds', 'pumpkins']);
     let region = null;
-    let cellBlocks = new Uint8Array();
-    let cellHeights = new Uint8Array();
+    let cellBytes = new Uint8Array();
     let terrainCanvas = null;
     let zoom = 3;
     let viewCenterX = 0;
@@ -199,6 +198,49 @@
         82: [160, 168, 178], 83: [93, 174, 67]
     };
 
+    function packedRgba(red, green, blue) {
+      return red | (green << 8) | (blue << 16) | (255 << 24);
+    }
+
+    const flatColorPalette = new Uint32Array(256);
+    const shadedColorPalette = new Uint32Array(256 * 256);
+    for (let block = 0; block < 256; block += 1) {
+      const base = blockColors[block] || [20, 20, 20];
+      flatColorPalette[block] = packedRgba(base[0], base[1], base[2]);
+      for (let height = 0; height < 256; height += 1) {
+        const shade = 0.72 + (height / 127) * 0.42;
+        shadedColorPalette[(height << 8) | block] = packedRgba(
+          Math.min(255, Math.round(base[0] * shade)),
+          Math.min(255, Math.round(base[1] * shade)),
+          Math.min(255, Math.round(base[2] * shade))
+        );
+      }
+    }
+
+    const base64Values = new Uint8Array(128);
+    for (let index = 0; index < 26; index += 1) {
+      base64Values[65 + index] = index;
+      base64Values[97 + index] = index + 26;
+    }
+    for (let index = 0; index < 10; index += 1) base64Values[48 + index] = index + 52;
+    base64Values[43] = 62;
+    base64Values[47] = 63;
+
+    function decodeBase64(payload, byteLength) {
+      const bytes = new Uint8Array(byteLength);
+      let outputIndex = 0;
+      for (let inputIndex = 0; inputIndex < payload.length; inputIndex += 4) {
+        const first = base64Values[payload.charCodeAt(inputIndex)];
+        const second = base64Values[payload.charCodeAt(inputIndex + 1)];
+        const third = base64Values[payload.charCodeAt(inputIndex + 2)];
+        const fourth = base64Values[payload.charCodeAt(inputIndex + 3)];
+        if (outputIndex < byteLength) bytes[outputIndex++] = (first << 2) | (second >> 4);
+        if (outputIndex < byteLength) bytes[outputIndex++] = (second << 4) | (third >> 2);
+        if (outputIndex < byteLength) bytes[outputIndex++] = (third << 6) | fourth;
+      }
+      return bytes;
+    }
+
     function featureColor(feature) {
       const colors = {
         ores: { 14: '#f0c84b', 15: '#c99d85', 16: '#4f4f4f', 56: '#55e4e4', 73: '#e34f4f' },
@@ -220,40 +262,28 @@
     }
 
     function decodeSurface(region) {
-      const bytes = Uint8Array.from(atob(region.cells_packed), character => character.charCodeAt(0));
       const sampleStep = region.sample_step || 1;
       const width = region.sample_width || region.width;
       const depth = region.sample_depth || region.depth;
-      cellBlocks = new Uint8Array(width * depth);
-      cellHeights = new Uint8Array(width * depth);
+      const byteLength = width * depth * 2;
+      const bytes = decodeBase64(region.cells_packed, byteLength);
       let packedIndex = 0;
-      if (sampleStep > 1) {
-        for (let index = 0; index < width * depth; index += 1) {
-          const byteIndex = packedIndex * 2;
-          cellBlocks[index] = bytes[byteIndex];
-          cellHeights[index] = bytes[byteIndex + 1];
-          packedIndex += 1;
-        }
+      if (sampleStep > 1 || region.cells_layout === 'row-major') {
+        cellBytes = bytes;
       } else {
-        if (region.cells_layout === 'row-major') {
-          for (let index = 0; index < width * depth; index += 1) {
-            const byteIndex = index * 2;
-            cellBlocks[index] = bytes[byteIndex];
-            cellHeights[index] = bytes[byteIndex + 1];
-          }
-        } else {
-          const chunksWide = width / 16;
-          const chunksDeep = depth / 16;
-          for (let chunkZ = 0; chunkZ < chunksDeep; chunkZ += 1) {
-            for (let chunkX = 0; chunkX < chunksWide; chunkX += 1) {
-              for (let localZ = 0; localZ < 16; localZ += 1) {
-                for (let localX = 0; localX < 16; localX += 1) {
-                  const index = (chunkZ * 16 + localZ) * width + chunkX * 16 + localX;
-                  const byteIndex = packedIndex * 2;
-                  cellBlocks[index] = bytes[byteIndex];
-                  cellHeights[index] = bytes[byteIndex + 1];
-                  packedIndex += 1;
-                }
+        cellBytes = new Uint8Array(byteLength);
+        const chunksWide = width / 16;
+        const chunksDeep = depth / 16;
+        for (let chunkZ = 0; chunkZ < chunksDeep; chunkZ += 1) {
+          for (let chunkX = 0; chunkX < chunksWide; chunkX += 1) {
+            for (let localZ = 0; localZ < 16; localZ += 1) {
+              for (let localX = 0; localX < 16; localX += 1) {
+                const index = (chunkZ * 16 + localZ) * width + chunkX * 16 + localX;
+                const sourceOffset = packedIndex * 2;
+                const targetOffset = index * 2;
+                cellBytes[targetOffset] = bytes[sourceOffset];
+                cellBytes[targetOffset + 1] = bytes[sourceOffset + 1];
+                packedIndex += 1;
               }
             }
           }
@@ -269,14 +299,10 @@
       terrainCanvas.height = region.sample_depth || region.depth;
       const bitmapContext = terrainCanvas.getContext('2d');
       const image = bitmapContext.createImageData(terrainCanvas.width, terrainCanvas.height);
-      for (let index = 0; index < cellBlocks.length; index += 1) {
-        const base = blockColors[cellBlocks[index]] || [20, 20, 20];
-        const shade = shadeInput.checked ? 0.72 + (cellHeights[index] / 127) * 0.42 : 1;
-        const pixel = index * 4;
-        image.data[pixel] = Math.min(255, base[0] * shade);
-        image.data[pixel + 1] = Math.min(255, base[1] * shade);
-        image.data[pixel + 2] = Math.min(255, base[2] * shade);
-        image.data[pixel + 3] = 255;
+      const pixels = new Uint32Array(image.data.buffer);
+      const palette = shadeInput.checked ? shadedColorPalette : flatColorPalette;
+      for (let index = 0; index < cellBytes.length; index += 2) {
+        pixels[index >> 1] = palette[(cellBytes[index + 1] << 8) | cellBytes[index]];
       }
       bitmapContext.putImageData(image, 0, 0);
     }
@@ -538,8 +564,9 @@
       const worldZ = Math.floor(viewCenterZ + (event.offsetY - canvas.clientHeight / 2) / zoom);
       const index = surfaceIndex(worldX, worldZ);
       hoverInfo.classList.remove('idle');
+      const cellOffset = index * 2;
       hoverInfo.textContent = index >= 0
-        ? `X ${worldX} · Y ${cellHeights[index]} · Z ${worldZ} · ${blockNames[cellBlocks[index]] || `Block ${cellBlocks[index]}`} (${cellBlocks[index]})`
+        ? `X ${worldX} · Y ${cellBytes[cellOffset + 1]} · Z ${worldZ} · ${blockNames[cellBytes[cellOffset]] || `Block ${cellBytes[cellOffset]}`} (${cellBytes[cellOffset]})`
         : `X ${worldX} · Z ${worldZ} · Chunk is loading…`;
     });
     canvas.addEventListener('mouseleave', () => {
