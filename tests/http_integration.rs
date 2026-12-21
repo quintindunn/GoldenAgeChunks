@@ -1,5 +1,15 @@
 use seedmap::web_api::{render_features_query, render_map_query, SUPPORTED_VERSIONS};
 
+#[test]
+fn web_version_selector_lists_every_supported_version() {
+    let html = include_str!("../web/index.html");
+
+    for version in SUPPORTED_VERSIONS {
+        let option = format!("<option>{version}</option>");
+        assert!(html.contains(&option), "web selector is missing {version}");
+    }
+}
+
 fn json_number(body: &str, key: &str) -> u32 {
     let marker = format!("\"{key}\":");
     let start = body.find(&marker).expect("JSON key exists") + marker.len();
