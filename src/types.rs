@@ -130,6 +130,7 @@ pub enum FeatureLayer {
     Liquids,
     Clay,
     Reeds,
+    Pumpkins,
 }
 
 /// Optional work that can be enabled for feature queries.
@@ -140,7 +141,7 @@ pub struct GenerationOptions {
 }
 
 impl FeatureLayer {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Ores,
         Self::Trees,
         Self::Vegetation,
@@ -149,6 +150,7 @@ impl FeatureLayer {
         Self::Liquids,
         Self::Clay,
         Self::Reeds,
+        Self::Pumpkins,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -161,6 +163,7 @@ impl FeatureLayer {
             Self::Liquids => "liquids",
             Self::Clay => "clay",
             Self::Reeds => "reeds",
+            Self::Pumpkins => "pumpkins",
         }
     }
 
@@ -174,6 +177,7 @@ impl FeatureLayer {
             "liquids" => Some(Self::Liquids),
             "clay" => Some(Self::Clay),
             "reeds" => Some(Self::Reeds),
+            "pumpkins" => Some(Self::Pumpkins),
             _ => None,
         }
     }

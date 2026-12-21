@@ -146,7 +146,11 @@ FeatureLayer::Monoliths
 FeatureLayer::Liquids
 FeatureLayer::Clay
 FeatureLayer::Reeds
+FeatureLayer::Pumpkins
 ```
+
+The `Pumpkins` layer is populated by the a1.2.3 and a1.2.6 generators. Older
+versions accept the layer for API consistency but return no pumpkin points.
 
 ```rust
 pub fn query_chunk_features(

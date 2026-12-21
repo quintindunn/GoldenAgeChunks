@@ -1,5 +1,5 @@
 //! Early-alpha population primitives: ores, trees, vegetation, liquids,
-//! dungeons, clay, and reeds.
+//! dungeons, clay, reeds, and pumpkins.
 
 use crate::constants::*;
 use crate::features::block_index;
@@ -15,6 +15,7 @@ pub(crate) enum PopulationStage {
     Trees,
     Vegetation,
     Reeds,
+    Pumpkins,
     Liquids,
 }
 
@@ -30,6 +31,7 @@ impl PopulationStage {
                 crate::types::FeatureLayer::Trees => Self::Trees,
                 crate::types::FeatureLayer::Vegetation => Self::Vegetation,
                 crate::types::FeatureLayer::Reeds => Self::Reeds,
+                crate::types::FeatureLayer::Pumpkins => Self::Pumpkins,
                 crate::types::FeatureLayer::Liquids => Self::Liquids,
             };
             stage = Some(stage.map_or(requested, |current| current.max(requested)));

@@ -61,6 +61,7 @@ fn each_overlay_is_accepted_by_the_sampled_web_path() {
         "monoliths",
         "clay",
         "reeds",
+        "pumpkins",
         "liquids",
     ] {
         let body = render_map_query(&format!(
@@ -69,6 +70,16 @@ fn each_overlay_is_accepted_by_the_sampled_web_path() {
         assert!(body.contains("\"sample_step\":2"), "layer {layer}");
         assert!(body.contains("\"features\":["), "layer {layer}");
     }
+}
+
+#[test]
+fn pumpkin_overlay_returns_block_86_for_alpha_123() {
+    let body = render_features_query(
+        "version=a1.2.3&seed=5&x=0&z=0&radius=4&layers=pumpkins&feature_stride=1",
+    );
+    assert!(body.contains("\"features\":["));
+    assert!(body.contains("\"layer\":\"pumpkins\""));
+    assert!(body.contains("\"b\":86"));
 }
 
 #[test]
@@ -83,6 +94,7 @@ fn every_supported_version_accepts_every_overlay_layer() {
             "liquids",
             "clay",
             "reeds",
+            "pumpkins",
         ] {
             let body = render_features_query(&format!(
                 "version={version}&seed=12345&x=-1&z=-1&radius=1&layers={layer}&feature_stride=1"

@@ -1,6 +1,6 @@
 //! Unit tests for the public generator facade and staged population paths.
 
-use crate::constants::{BLOCK_LEAVES, BLOCK_STONE, WORLD_HEIGHT};
+use crate::constants::{BLOCK_LEAVES, BLOCK_PUMPKIN, BLOCK_STONE, WORLD_HEIGHT};
 use crate::features::{chunk_seed, collect_feature_points, surface_from_blocks};
 use crate::noise::JavaRandom;
 use crate::population::{PopulationStage, PopulationWorld};
@@ -284,6 +284,7 @@ fn staged_population_matches_full_generation_for_requested_layers() {
         (PopulationStage::Trees, FeatureLayer::Trees),
         (PopulationStage::Vegetation, FeatureLayer::Vegetation),
         (PopulationStage::Reeds, FeatureLayer::Reeds),
+        (PopulationStage::Pumpkins, FeatureLayer::Pumpkins),
         (PopulationStage::Liquids, FeatureLayer::Liquids),
     ];
 
@@ -313,6 +314,53 @@ fn staged_population_matches_full_generation_for_requested_layers() {
                     "stage {stage:?}, layer {layer:?}"
                 );
             }
+        }
+    }
+}
+
+#[test]
+fn a123_pumpkins_are_queryable_and_stop_before_unrelated_population() {
+    let mut found = None;
+    for seed in 0..64_i64 {
+        let mut generator = A104TerrainGenerator::with_version(seed, MinecraftVersion::A123, false);
+        let features = generator.query_features(-4, -4, 8, 8, &[FeatureLayer::Pumpkins]);
+        if let Some(point) = features.points.first().copied() {
+            found = Some((seed, point));
+            break;
+        }
+    }
+
+    let (_seed, point) = found.expect("the deterministic pumpkin sample should contain a pumpkin");
+    assert_eq!(point.layer, FeatureLayer::Pumpkins);
+    assert_eq!(point.block_id, BLOCK_PUMPKIN);
+
+    let mut staged_generator =
+        A104TerrainGenerator::with_version(246813579, MinecraftVersion::A123, false);
+    let staged_world =
+        staged_generator.generate_populated_world(-1, 2, 2, 2, PopulationStage::Pumpkins);
+    let mut full_generator =
+        A104TerrainGenerator::with_version(246813579, MinecraftVersion::A123, false);
+    let full_world = full_generator.generate_populated_world(-1, 2, 2, 2, PopulationStage::Liquids);
+
+    for chunk_z in 2..4 {
+        for chunk_x in -1..1 {
+            let mut staged_points = Vec::new();
+            let mut full_points = Vec::new();
+            collect_feature_points(
+                chunk_x,
+                chunk_z,
+                staged_world.chunk(chunk_x, chunk_z).unwrap(),
+                &[FeatureLayer::Pumpkins],
+                &mut staged_points,
+            );
+            collect_feature_points(
+                chunk_x,
+                chunk_z,
+                full_world.chunk(chunk_x, chunk_z).unwrap(),
+                &[FeatureLayer::Pumpkins],
+                &mut full_points,
+            );
+            assert_eq!(staged_points, full_points);
         }
     }
 }

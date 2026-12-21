@@ -568,6 +568,13 @@ impl A104TerrainGenerator {
                 let z = origin_z + self.rand.next_int(16) + 8;
                 generate_pumpkin(world, &mut self.rand, x, y, z);
             }
+            if stage == PopulationStage::Pumpkins {
+                return;
+            }
+        } else if stage == PopulationStage::Pumpkins {
+            return;
+        }
+        if self.version.uses_a123_biomes() {
             let cactus_count = a123_biome
                 .filter(|biome| biome.is_desert())
                 .map_or(0, |_| 10);
