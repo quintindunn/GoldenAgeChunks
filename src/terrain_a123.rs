@@ -3,9 +3,77 @@
 use crate::constants::*;
 use crate::features::block_index;
 use crate::generator::A104TerrainGenerator;
-use crate::types::SurfaceView;
+use crate::types::{SurfaceCell, SurfaceView};
 
 impl A104TerrainGenerator {
+    pub(crate) fn generate_a123_surface_region_cells(
+        &self,
+        min_chunk_x: i32,
+        min_chunk_z: i32,
+        width_chunks: u32,
+        depth_chunks: u32,
+    ) -> Vec<SurfaceCell> {
+        let chunk_count = width_chunks as usize * depth_chunks as usize;
+        let coordinates = (0..depth_chunks as i32)
+            .flat_map(|local_z| {
+                (0..width_chunks as i32).map(move |local_x| {
+                    (
+                        local_z as usize * width_chunks as usize + local_x as usize,
+                        min_chunk_x + local_x,
+                        min_chunk_z + local_z,
+                    )
+                })
+            })
+            .collect::<Vec<_>>();
+        let worker_count = std::thread::available_parallelism()
+            .map(|count| count.get())
+            .unwrap_or(1)
+            .min(chunk_count);
+        let mut chunk_cells = (0..chunk_count)
+            .map(|_| Vec::<SurfaceCell>::new())
+            .collect::<Vec<_>>();
+
+        if worker_count == 1 {
+            let mut worker = self.clone_for_surface_worker();
+            for (index, chunk_x, chunk_z) in coordinates {
+                chunk_cells[index] = worker.generate_terrain_surface(chunk_x, chunk_z).cells;
+            }
+        } else {
+            let mut worker_coordinates = (0..worker_count)
+                .map(|_| Vec::new())
+                .collect::<Vec<Vec<(usize, i32, i32)>>>();
+            for (index, coordinate) in coordinates.into_iter().enumerate() {
+                worker_coordinates[index % worker_count].push(coordinate);
+            }
+            let (sender, receiver) = std::sync::mpsc::channel();
+            let worker_template = self.clone_for_surface_worker();
+            std::thread::scope(|scope| {
+                for coordinates in worker_coordinates {
+                    let sender = sender.clone();
+                    let mut worker = worker_template.clone();
+                    scope.spawn(move || {
+                        for (index, chunk_x, chunk_z) in coordinates {
+                            let cells = worker.generate_terrain_surface(chunk_x, chunk_z).cells;
+                            sender
+                                .send((index, cells))
+                                .expect("surface receiver exists");
+                        }
+                    });
+                }
+                drop(sender);
+                for (index, cells) in receiver {
+                    chunk_cells[index] = cells;
+                }
+            });
+        }
+
+        let mut cells = Vec::with_capacity(chunk_count * CHUNK_SIZE * CHUNK_SIZE);
+        for chunk in chunk_cells {
+            cells.extend(chunk);
+        }
+        cells
+    }
+
     pub(crate) fn generate_terrain_a123(&mut self, chunk_x: i32, chunk_z: i32, blocks: &mut [u8]) {
         self.a123_biomes = self
             .biome_manager
@@ -286,12 +354,12 @@ impl A104TerrainGenerator {
         let sample_width = width_blocks.div_ceil(sample_step);
         let sample_depth = depth_blocks.div_ceil(sample_step);
         let mut cells = Vec::with_capacity(sample_width * sample_depth);
-        let mut region = Vec::with_capacity(width_blocks * depth_blocks);
-        for chunk_z in min_chunk_z..(min_chunk_z + depth_chunks as i32) {
-            for chunk_x in min_chunk_x..(min_chunk_x + width_chunks as i32) {
-                region.extend(self.generate_terrain_surface(chunk_x, chunk_z).cells);
-            }
-        }
+        let region = self.generate_a123_surface_region_cells(
+            min_chunk_x,
+            min_chunk_z,
+            width_chunks,
+            depth_chunks,
+        );
         for world_z in (0..depth_blocks).step_by(sample_step) {
             for world_x in (0..width_blocks).step_by(sample_step) {
                 let chunk_cell_index = (world_z / CHUNK_SIZE * width_chunks as usize

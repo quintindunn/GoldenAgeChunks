@@ -253,6 +253,46 @@ fn coarse_surface_lods_match_exact_cells_at_sample_positions() {
 }
 
 #[test]
+fn alpha_12_parallel_surface_regions_match_serial_chunk_surfaces() {
+    for version in [MinecraftVersion::A123, MinecraftVersion::A126] {
+        let seed = 246813579;
+        let mut region_generator = A104TerrainGenerator::with_version(seed, version, false);
+        let region = region_generator.generate_terrain_region(-2, 3, 3, 2);
+
+        let mut serial_generator = A104TerrainGenerator::with_version(seed, version, false);
+        let mut expected = Vec::new();
+        for chunk_z in 3..5 {
+            for chunk_x in -2..1 {
+                expected.extend(
+                    serial_generator
+                        .generate_terrain_surface(chunk_x, chunk_z)
+                        .cells,
+                );
+            }
+        }
+        assert_eq!(
+            region.cells, expected,
+            "surface region mismatch for {version:?}"
+        );
+
+        let mut view_generator = A104TerrainGenerator::with_version(seed, version, false);
+        let view = view_generator.generate_terrain_view(-2, 3, 3, 2, 4);
+        let expected_by_position = expected
+            .into_iter()
+            .map(|cell| ((cell.world_x, cell.world_z), cell))
+            .collect::<std::collections::HashMap<_, _>>();
+        assert!(
+            view.cells.iter().all(|cell| {
+                expected_by_position
+                    .get(&(cell.world_x, cell.world_z))
+                    .is_some_and(|expected| expected == cell)
+            }),
+            "sampled surface mismatch for {version:?}"
+        );
+    }
+}
+
+#[test]
 fn sampled_feature_queries_keep_structures_exact() {
     let mut sampled_generator = A104TerrainGenerator::new(12345);
     let sampled =

@@ -208,20 +208,65 @@ impl A104TerrainGenerator {
         replace_surface: bool,
         tile_size: i32,
     ) -> Vec<(i32, i32, Vec<u8>)> {
+        if coordinates.is_empty() {
+            return Vec::new();
+        }
+
+        // Alpha 1.2's biome arrays and noise buffers are generator-local, so
+        // chunks can safely use independent worker clones. Population still
+        // runs afterward in the original deterministic order; only this
+        // independent terrain stage is parallelized.
         if self.version.uses_a123_biomes() {
-            let mut result = Vec::with_capacity(coordinates.len());
-            for (x, z) in coordinates {
-                self.rand.set_seed(chunk_seed(x, z));
-                let mut blocks = vec![BLOCK_AIR; BLOCKS_PER_CHUNK];
-                self.generate_terrain(x, z, &mut blocks);
-                if replace_surface {
-                    self.rand.set_seed(chunk_seed(x, z));
-                    self.replace_surface_blocks(x, z, &mut blocks);
-                }
-                self.carve_caves(x, z, &mut blocks);
-                result.push((x, z, blocks));
+            let worker_count = std::thread::available_parallelism()
+                .map(|count| count.get())
+                .unwrap_or(1)
+                .min(coordinates.len());
+            if worker_count == 1 {
+                let mut worker = self.clone_for_worker();
+                return coordinates
+                    .into_iter()
+                    .map(|(x, z)| {
+                        worker.rand.set_seed(chunk_seed(x, z));
+                        let mut blocks = vec![BLOCK_AIR; BLOCKS_PER_CHUNK];
+                        worker.generate_terrain(x, z, &mut blocks);
+                        if replace_surface {
+                            worker.rand.set_seed(chunk_seed(x, z));
+                            worker.replace_surface_blocks(x, z, &mut blocks);
+                        }
+                        worker.carve_caves(x, z, &mut blocks);
+                        (x, z, blocks)
+                    })
+                    .collect();
             }
-            return result;
+
+            let mut worker_coordinates = (0..worker_count)
+                .map(|_| Vec::new())
+                .collect::<Vec<Vec<(i32, i32)>>>();
+            for (index, coordinate) in coordinates.into_iter().enumerate() {
+                worker_coordinates[index % worker_count].push(coordinate);
+            }
+            let (sender, receiver) = std::sync::mpsc::channel();
+            return std::thread::scope(|scope| {
+                for coordinates in worker_coordinates {
+                    let sender = sender.clone();
+                    let mut worker = self.clone_for_worker();
+                    scope.spawn(move || {
+                        for (x, z) in coordinates {
+                            worker.rand.set_seed(chunk_seed(x, z));
+                            let mut blocks = vec![BLOCK_AIR; BLOCKS_PER_CHUNK];
+                            worker.generate_terrain(x, z, &mut blocks);
+                            if replace_surface {
+                                worker.rand.set_seed(chunk_seed(x, z));
+                                worker.replace_surface_blocks(x, z, &mut blocks);
+                            }
+                            worker.carve_caves(x, z, &mut blocks);
+                            sender.send((x, z, blocks)).expect("chunk receiver exists");
+                        }
+                    });
+                }
+                drop(sender);
+                receiver.iter().collect()
+            });
         }
         let min_chunk_x = coordinates.iter().map(|(x, _)| *x).min().unwrap();
         let max_chunk_x = coordinates.iter().map(|(x, _)| *x).max().unwrap();

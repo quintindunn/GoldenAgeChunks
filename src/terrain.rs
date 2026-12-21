@@ -60,20 +60,17 @@ impl A104TerrainGenerator {
         depth_chunks: u32,
     ) -> SurfaceRegion {
         if self.version.uses_a123_biomes() {
-            let mut cells = Vec::with_capacity(
-                width_chunks as usize * depth_chunks as usize * CHUNK_SIZE * CHUNK_SIZE,
-            );
-            for chunk_z in min_chunk_z..(min_chunk_z + depth_chunks as i32) {
-                for chunk_x in min_chunk_x..(min_chunk_x + width_chunks as i32) {
-                    cells.extend(self.generate_terrain_surface(chunk_x, chunk_z).cells);
-                }
-            }
             return SurfaceRegion {
                 min_chunk_x,
                 min_chunk_z,
                 width_chunks,
                 depth_chunks,
-                cells,
+                cells: self.generate_a123_surface_region_cells(
+                    min_chunk_x,
+                    min_chunk_z,
+                    width_chunks,
+                    depth_chunks,
+                ),
             };
         }
         let field_x_size = width_chunks as usize * 4 + 1;
