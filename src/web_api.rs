@@ -51,6 +51,7 @@ pub fn render_map_query(query: &str) -> String {
         .and_then(|value| value.parse::<u32>().ok())
         .unwrap_or(1)
         .clamp(1, 16);
+    let row_major = parameters.get("pack").is_some_and(|value| value == "rows");
 
     if sample_step > 1 {
         let view = generator.generate_terrain_view(
@@ -85,7 +86,11 @@ pub fn render_map_query(query: &str) -> String {
         &layers,
         generation_options,
     );
-    region.to_json_with_features(&features)
+    if row_major {
+        region.to_json_with_features_row_major(&features)
+    } else {
+        region.to_json_with_features(&features)
+    }
 }
 
 pub fn render_features_query(query: &str) -> String {

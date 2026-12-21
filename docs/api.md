@@ -237,6 +237,7 @@ The HTTP server is intentionally local and is not an external service.
 | `snow` | off | `snow=1` or `snow=true` enables the snow-covered world setting. |
 | `feature_stride` | `1` or `lod` | Sampling stride for non-structure overlays; clamped to `1..64`. |
 | `mushroom_light` | off | `mushroom_light=1` or `mushroom_light=true` enables mushroom light processing, but only when `vegetation` is requested. |
+| `pack` | legacy | `pack=rows` requests exact (`lod=1`) surface cells in row-major order for the web viewer. |
 
 `/map` also accepts `lod`, defaulting to `1` and clamped to `1..16`. At `lod=1`
 the response contains every surface column. At larger values it contains one
@@ -333,9 +334,12 @@ The response has this shape:
 are world-block dimensions. `cells_packed` is base64-encoded binary data with
 two bytes per returned cell: `block_id`, then `height`.
 
-For `lod=1`, cells are ordered by chunk Z, chunk X, local Z, local X. For a
-sampled response, cells are row-major by sampled Z then sampled X. The
-`features` array contains absolute world block coordinates.
+For `lod=1`, cells are ordered by chunk Z, chunk X, local Z, local X unless
+`pack=rows` is supplied. With `pack=rows`, the response adds
+`"cells_layout":"row-major"` and cells are ordered by world Z then world X,
+which avoids a client-side remap. A sampled response is always row-major by
+sampled Z then sampled X. The `features` array contains absolute world block
+coordinates.
 
 When `layers` is omitted, `/map` requests terrain only. When layers are
 enabled, the endpoint runs only the population stages needed by those layers.

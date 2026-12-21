@@ -17,3 +17,13 @@ The sampled-overlay optimization parallelizes independent one-chunk population
 jobs, then joins their feature points in the original deterministic chunk
 order. Exact structure queries remain unchanged. The terrain-only checksums and
 overlay checksums are unchanged.
+
+## Browser row-major payload
+
+The web viewer now requests `pack=rows` for exact-resolution map responses, so
+the browser can copy the packed cells directly into its row-major render
+buffers instead of walking every chunk and local coordinate. In the same
+release benchmark run, the exact radius-32 response measured 911.769 ms without
+the flag and 868.680 ms with it. The payload remained 2,796,287 bytes; the
+different checksum reflects the intentional wire-order change, not changed
+terrain values. The public default remains chunk-major for compatibility.

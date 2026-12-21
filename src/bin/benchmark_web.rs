@@ -30,6 +30,12 @@ fn main() {
             iterations: 2,
         },
         Case {
+            name: "map_terrain_only_radius32_exact_row_major",
+            query: "version=a1.2.6&seed=12345&x=0&z=0&radius=32&layers=&lod=1&pack=rows",
+            run: render_map_query,
+            iterations: 2,
+        },
+        Case {
             name: "features_all_overlays_radius32_stride16",
             query: "version=a1.2.6&seed=12345&x=0&z=0&radius=32&layers=ores,trees,vegetation,dungeons,monoliths,liquids,clay,reeds,pumpkins&feature_stride=16",
             run: render_features_query,

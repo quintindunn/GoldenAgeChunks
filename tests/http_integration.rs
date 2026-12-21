@@ -144,6 +144,18 @@ fn exact_map_path_keeps_overlay_points_and_full_resolution() {
 }
 
 #[test]
+fn row_major_map_packing_is_opt_in_for_the_web_client() {
+    let default_body = render_map_query("seed=12345&x=0&z=0&radius=1&layers=&lod=1");
+    assert!(!default_body.contains("\"cells_layout\":\"row-major\""));
+
+    let row_major_body = render_map_query("seed=12345&x=0&z=0&radius=1&layers=&lod=1&pack=rows");
+    assert!(row_major_body.contains("\"cells_layout\":\"row-major\""));
+    assert_eq!(json_number(&row_major_body, "width"), 32);
+    assert_eq!(json_number(&row_major_body, "depth"), 32);
+    assert!(row_major_body.contains("\"cells_packed\":\""));
+}
+
+#[test]
 fn mushroom_light_is_opt_in_and_only_runs_for_vegetation() {
     let mut found_difference = false;
     for seed in [-987654321, -1, 0, 1, 1234, 12345, 867664123] {

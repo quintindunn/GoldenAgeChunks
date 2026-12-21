@@ -366,9 +366,45 @@ impl SurfaceRegion {
     }
 
     pub fn to_json_with_features(&self, features: &FeatureRegion) -> String {
-        let mut output = self.to_json();
-        output.pop();
-        output.push_str(",\"features\":[");
+        self.to_json_with_features_packed(features, pack_surface_cells(&self.cells), false)
+    }
+
+    /// Serialize the region with rows ordered directly for browser rendering.
+    /// The default API format remains chunk-major for compatibility; this
+    /// variant avoids a full chunk-to-row remap in the web client.
+    pub fn to_json_with_features_row_major(&self, features: &FeatureRegion) -> String {
+        self.to_json_with_features_packed(
+            features,
+            pack_surface_cells_row_major(
+                &self.cells,
+                self.width_chunks as usize,
+                self.depth_chunks as usize,
+            ),
+            true,
+        )
+    }
+
+    fn to_json_with_features_packed(
+        &self,
+        features: &FeatureRegion,
+        packed: String,
+        row_major: bool,
+    ) -> String {
+        let mut output = String::with_capacity(packed.len() + features.points.len() * 55 + 130);
+        output.push_str("{\"min_x\":");
+        output.push_str(&self.min_chunk_x.to_string());
+        output.push_str(",\"min_z\":");
+        output.push_str(&self.min_chunk_z.to_string());
+        output.push_str(",\"width\":");
+        output.push_str(&self.width_blocks().to_string());
+        output.push_str(",\"depth\":");
+        output.push_str(&self.depth_blocks().to_string());
+        if row_major {
+            output.push_str(",\"cells_layout\":\"row-major\"");
+        }
+        output.push_str(",\"cells_packed\":\"");
+        output.push_str(&packed);
+        output.push_str("\",\"features\":[");
         for (index, point) in features.points.iter().enumerate() {
             if index != 0 {
                 output.push(',');
@@ -399,6 +435,32 @@ fn pack_surface_cells(cells: &[SurfaceCell]) -> String {
     for cell in cells {
         bytes.push(cell.block_id);
         bytes.push(cell.height);
+    }
+    base64_encode(&bytes)
+}
+
+fn pack_surface_cells_row_major(
+    cells: &[SurfaceCell],
+    width_chunks: usize,
+    depth_chunks: usize,
+) -> String {
+    let width_blocks = width_chunks * CHUNK_SIZE;
+    let depth_blocks = depth_chunks * CHUNK_SIZE;
+    let mut bytes = vec![0u8; width_blocks * depth_blocks * 2];
+    for chunk_z in 0..depth_chunks {
+        for chunk_x in 0..width_chunks {
+            let chunk_index = (chunk_z * width_chunks + chunk_x) * CHUNK_SIZE * CHUNK_SIZE;
+            for local_z in 0..CHUNK_SIZE {
+                for local_x in 0..CHUNK_SIZE {
+                    let source = chunk_index + local_z * CHUNK_SIZE + local_x;
+                    let row_index = (chunk_z * CHUNK_SIZE + local_z) * width_blocks
+                        + chunk_x * CHUNK_SIZE
+                        + local_x;
+                    bytes[row_index * 2] = cells[source].block_id;
+                    bytes[row_index * 2 + 1] = cells[source].height;
+                }
+            }
+        }
     }
     base64_encode(&bytes)
 }

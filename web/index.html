@@ -235,17 +235,25 @@
           packedIndex += 1;
         }
       } else {
-        const chunksWide = width / 16;
-        const chunksDeep = depth / 16;
-        for (let chunkZ = 0; chunkZ < chunksDeep; chunkZ += 1) {
-          for (let chunkX = 0; chunkX < chunksWide; chunkX += 1) {
-            for (let localZ = 0; localZ < 16; localZ += 1) {
-              for (let localX = 0; localX < 16; localX += 1) {
-                const index = (chunkZ * 16 + localZ) * width + chunkX * 16 + localX;
-                const byteIndex = packedIndex * 2;
-                cellBlocks[index] = bytes[byteIndex];
-                cellHeights[index] = bytes[byteIndex + 1];
-                packedIndex += 1;
+        if (region.cells_layout === 'row-major') {
+          for (let index = 0; index < width * depth; index += 1) {
+            const byteIndex = index * 2;
+            cellBlocks[index] = bytes[byteIndex];
+            cellHeights[index] = bytes[byteIndex + 1];
+          }
+        } else {
+          const chunksWide = width / 16;
+          const chunksDeep = depth / 16;
+          for (let chunkZ = 0; chunkZ < chunksDeep; chunkZ += 1) {
+            for (let chunkX = 0; chunkX < chunksWide; chunkX += 1) {
+              for (let localZ = 0; localZ < 16; localZ += 1) {
+                for (let localX = 0; localX < 16; localX += 1) {
+                  const index = (chunkZ * 16 + localZ) * width + chunkX * 16 + localX;
+                  const byteIndex = packedIndex * 2;
+                  cellBlocks[index] = bytes[byteIndex];
+                  cellHeights[index] = bytes[byteIndex + 1];
+                  packedIndex += 1;
+                }
               }
             }
           }
@@ -440,7 +448,7 @@
       requestedLod = lod;
       const featureStride = featureStrideForRadius(radius);
       const combinedFeatures = lod === 1;
-      const query = new URLSearchParams({ version: versionInput.value, seed: seedInput.value, x: chunkX, z: chunkZ, radius, snow: snowInput.checked ? '1' : '0', layers: combinedFeatures ? selected.join(',') : '', lod, feature_stride: featureStride });
+      const query = new URLSearchParams({ version: versionInput.value, seed: seedInput.value, x: chunkX, z: chunkZ, radius, snow: snowInput.checked ? '1' : '0', layers: combinedFeatures ? selected.join(',') : '', lod, feature_stride: featureStride, pack: 'rows' });
       status.textContent = message;
       try {
         const response = await fetch(`/map?${query}`, { signal: activeController.signal });
