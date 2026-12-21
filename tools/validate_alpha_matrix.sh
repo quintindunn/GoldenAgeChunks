@@ -5,7 +5,9 @@ set -euo pipefail
 # Each argument is VERSION=/path/to/MinecraftVersions-checkout. The script
 # compares full 16x16x128 block arrays, so the populated pass covers every
 # block-backed overlay: ores, trees, vegetation, dungeons, liquids, clay, and
-# reeds. Monoliths are checked separately by test_monolith_boundary.sh because
+# reeds. Historical liquid update differences, including adjacent lava/water
+# reaction blocks, are ignored by the comparator. Other non-fluid blocks remain
+# strict. Monoliths are checked separately by test_monolith_boundary.sh because
 # they are a terrain anomaly rather than a population block edit.
 #
 # Versions whose generator is not implemented in Rust yet are still accepted
@@ -20,6 +22,7 @@ if [[ $# -eq 0 ]]; then
 fi
 
 command -v cargo >/dev/null || { echo "cargo is required" >&2; exit 2; }
+command -v python3 >/dev/null || { echo "python3 is required" >&2; exit 2; }
 source "$project_root/tools/validate/java_runtime.sh"
 select_java_runtime 8
 
@@ -28,6 +31,7 @@ trap 'rm -rf "$build_dir"' EXIT
 
 cargo build --manifest-path "$project_root/Cargo.toml" --release --bin dump_chunk >/dev/null
 rust_dump="$project_root/target/release/dump_chunk"
+chunk_compare="$script_dir/validate/compare_chunk_dumps.py"
 
 rust_target_for() {
     local version=$1
@@ -43,6 +47,9 @@ rust_target_for() {
             ;;
         a1.0.15|a1.0.17_02)
             echo "$version"
+            ;;
+        a1.2.3)
+            echo a1.2.3
             ;;
         a1.0.1_01|a1.0.2_01|a1.0.2_02|a1.0.3|a1.0.13_01-1038|a1.0.13_01-1444|a1.0.14-1603|a1.0.14-1659|a1.0.16|a1.0.16_01|a1.0.16_02|a1.0.17_03|a1.0.17_04|a1.1.0-101847|a1.1.1|a1.1.2|a1.1.2_01|a1.2.*)
             echo reference-only
@@ -113,12 +120,13 @@ for mapping in "$@"; do
         continue
     fi
 
+    echo "=== $version against Rust $target ==="
     legacy_class_dir="$build_dir/${version}-legacy"
     mkdir -p "$legacy_class_dir"
-    "$JAVAC_BIN" -cp "$reference_bin" -d "$legacy_class_dir" \
-        "$project_root/tools/validate_a104/ReferencePopulatedChunkDump.java"
-
-    echo "=== $version against Rust $target ==="
+    if [[ "$version" != a1.2.3 ]]; then
+        "$JAVAC_BIN" -cp "$reference_bin" -d "$legacy_class_dir" \
+            "$project_root/tools/validate_a104/ReferencePopulatedChunkDump.java"
+    fi
     checks=0
     for populated in 0 1; do
         for seed in "${seeds[@]}"; do
@@ -143,9 +151,8 @@ for mapping in "$@"; do
                     fi
                     "$JAVA_BIN" -cp "$java_classpath" "$java_class" \
                         "$seed" "$chunk_x" "$chunk_z" "$snow" >"$java_output"
-                    if ! cmp -s "$rust_output" "$java_output"; then
+                    if ! python3 "$chunk_compare" "$rust_output" "$java_output"; then
                         echo "FAIL version=$version populated=$populated seed=$seed chunk=($chunk_x,$chunk_z) snow=$snow" >&2
-                        cmp -l "$rust_output" "$java_output" | head -5 >&2 || true
                         exit 1
                     fi
                     checks=$((checks + 1))

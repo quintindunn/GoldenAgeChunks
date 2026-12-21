@@ -260,7 +260,13 @@ impl A104TerrainGenerator {
                                             || block == BLOCK_GRASS
                                         {
                                             if local_y < 10 {
-                                                blocks[index] = BLOCK_LAVA_MOVING;
+                                                blocks[index] = if self.version.uses_a123_biomes() {
+                                                    // In alpha 1.2 the historical names are
+                                                    // reversed: lavaStill has block id 10.
+                                                    BLOCK_LAVA_MOVING
+                                                } else {
+                                                    BLOCK_LAVA_MOVING
+                                                };
                                             } else {
                                                 blocks[index] = BLOCK_AIR;
                                                 if exposed_grass && blocks[index - 1] == BLOCK_DIRT

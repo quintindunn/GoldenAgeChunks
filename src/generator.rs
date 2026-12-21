@@ -1,15 +1,16 @@
 //! a1.0.4 generation orchestration and public chunk/range APIs.
 
+use crate::big_tree::BigTree;
+use crate::biome::{Biome, BiomeManager};
 use crate::constants::*;
 use crate::features::{chunk_seed, collect_feature_points, surface_from_blocks};
 use crate::noise::{JavaRandom, NoiseBuffers, NoiseGeneratorOctaves};
 use crate::population::{
-    generate_cactus, generate_clay, generate_dungeon, generate_flower, generate_liquid,
-    generate_minable, generate_reeds, generate_tree, skip_clay, skip_minable, skip_reeds,
-    PopulationStage, PopulationWorld,
+    generate_cactus, generate_clay, generate_dungeon, generate_flower, generate_lake,
+    generate_liquid, generate_minable, generate_pumpkin, generate_reeds, generate_tree, skip_clay,
+    skip_minable, skip_reeds, PopulationStage, PopulationWorld,
 };
 use crate::types::*;
-use crate::big_tree::BigTree;
 
 /// The a1.0.4 terrain generator.
 ///
@@ -31,6 +32,8 @@ pub struct A104TerrainGenerator {
     pub(crate) noise_gen6: NoiseGeneratorOctaves,
     pub(crate) noise_gen7: NoiseGeneratorOctaves,
     pub(crate) mob_spawner_noise: NoiseGeneratorOctaves,
+    pub(crate) biome_manager: BiomeManager,
+    pub(crate) a123_biomes: Vec<Biome>,
     pub(crate) noise_buffers: NoiseBuffers,
 }
 
@@ -49,11 +52,7 @@ impl A104TerrainGenerator {
     /// Construct a generator for a supported version. Versions that share
     /// terrain reuse the same terrain/noise path and only vary population
     /// behavior where the reference source differs.
-    pub fn with_version(
-        world_seed: i64,
-        version: MinecraftVersion,
-        snow_covered: bool,
-    ) -> Self {
+    pub fn with_version(world_seed: i64, version: MinecraftVersion, snow_covered: bool) -> Self {
         let mut rand = JavaRandom::new(world_seed);
         Self {
             world_seed,
@@ -68,6 +67,8 @@ impl A104TerrainGenerator {
             noise_gen6: NoiseGeneratorOctaves::new(&mut rand, 10),
             noise_gen7: NoiseGeneratorOctaves::new(&mut rand, 16),
             mob_spawner_noise: NoiseGeneratorOctaves::new(&mut rand, 8),
+            biome_manager: BiomeManager::new(world_seed),
+            a123_biomes: Vec::new(),
             noise_buffers: NoiseBuffers::default(),
         }
     }
@@ -112,8 +113,29 @@ impl A104TerrainGenerator {
     /// to spill across chunk borders, so the four population origins that can
     /// affect the requested chunk are applied to a small terrain-backed world.
     pub fn generate_populated_chunk(&mut self, chunk_x: i32, chunk_z: i32) -> ChunkBlocks {
-        let mut world =
-            self.generate_populated_world(chunk_x, chunk_z, 1, 1, PopulationStage::Liquids);
+        self.generate_populated_chunk_with_options(chunk_x, chunk_z, GenerationOptions::default())
+    }
+
+    /// Generate one populated chunk with optional feature-specific work.
+    ///
+    /// This is primarily useful to callers that need the complete block array
+    /// rather than an overlay query, such as differential validators. The
+    /// default `generate_populated_chunk` path remains unchanged and keeps
+    /// mushroom-light processing disabled.
+    pub fn generate_populated_chunk_with_options(
+        &mut self,
+        chunk_x: i32,
+        chunk_z: i32,
+        options: GenerationOptions,
+    ) -> ChunkBlocks {
+        let mut world = self.generate_populated_world_with_options(
+            chunk_x,
+            chunk_z,
+            1,
+            1,
+            PopulationStage::Liquids,
+            options,
+        );
 
         ChunkBlocks {
             chunk_x,
@@ -131,6 +153,25 @@ impl A104TerrainGenerator {
         width_chunks: u32,
         depth_chunks: u32,
         stage: PopulationStage,
+    ) -> PopulationWorld {
+        self.generate_populated_world_with_options(
+            min_chunk_x,
+            min_chunk_z,
+            width_chunks,
+            depth_chunks,
+            stage,
+            GenerationOptions::default(),
+        )
+    }
+
+    fn generate_populated_world_with_options(
+        &mut self,
+        min_chunk_x: i32,
+        min_chunk_z: i32,
+        width_chunks: u32,
+        depth_chunks: u32,
+        stage: PopulationStage,
+        options: GenerationOptions,
     ) -> PopulationWorld {
         let mut world = PopulationWorld::new(
             min_chunk_x - 1,
@@ -155,7 +196,7 @@ impl A104TerrainGenerator {
         // observable when population edits overlap at chunk borders.
         for x in (min_chunk_x - 1)..max_chunk_x {
             for z in (min_chunk_z - 1)..max_chunk_z {
-                self.populate_one(x, z, &mut world, stage, None, None);
+                self.populate_one(x, z, &mut world, stage, None, None, options);
             }
         }
         world
@@ -167,6 +208,21 @@ impl A104TerrainGenerator {
         replace_surface: bool,
         tile_size: i32,
     ) -> Vec<(i32, i32, Vec<u8>)> {
+        if self.version.uses_a123_biomes() {
+            let mut result = Vec::with_capacity(coordinates.len());
+            for (x, z) in coordinates {
+                self.rand.set_seed(chunk_seed(x, z));
+                let mut blocks = vec![BLOCK_AIR; BLOCKS_PER_CHUNK];
+                self.generate_terrain(x, z, &mut blocks);
+                if replace_surface {
+                    self.rand.set_seed(chunk_seed(x, z));
+                    self.replace_surface_blocks(x, z, &mut blocks);
+                }
+                self.carve_caves(x, z, &mut blocks);
+                result.push((x, z, blocks));
+            }
+            return result;
+        }
         let min_chunk_x = coordinates.iter().map(|(x, _)| *x).min().unwrap();
         let max_chunk_x = coordinates.iter().map(|(x, _)| *x).max().unwrap();
         let min_chunk_z = coordinates.iter().map(|(_, z)| *z).min().unwrap();
@@ -248,6 +304,8 @@ impl A104TerrainGenerator {
             noise_gen6: self.noise_gen6.clone(),
             noise_gen7: self.noise_gen7.clone(),
             mob_spawner_noise: self.mob_spawner_noise.clone(),
+            biome_manager: self.biome_manager.clone(),
+            a123_biomes: self.a123_biomes.clone(),
             noise_buffers: NoiseBuffers::default(),
         }
     }
@@ -266,6 +324,7 @@ impl A104TerrainGenerator {
         stage: PopulationStage,
         mut dungeon_points: Option<&mut Vec<FeaturePoint>>,
         dungeon_bounds: Option<(i32, i32, i32, i32)>,
+        options: GenerationOptions,
     ) {
         self.rand.set_seed(self.world_seed);
         let odd_x = self.rand.next_long() / 2 * 2 + 1;
@@ -279,6 +338,27 @@ impl A104TerrainGenerator {
 
         let origin_x = chunk_x * 16;
         let origin_z = chunk_z * 16;
+        if self.version == MinecraftVersion::A126 {
+            if self.rand.next_int(4) == 0 {
+                let x = origin_x + self.rand.next_int(16) + 8;
+                let y = self.rand.next_int(128);
+                let z = origin_z + self.rand.next_int(16) + 8;
+                generate_lake(world, &mut self.rand, x, y, z, BLOCK_WATER_STILL);
+            }
+            if self.rand.next_int(8) == 0 {
+                let x = origin_x + self.rand.next_int(16) + 8;
+                let y_bound = self.rand.next_int(120) + 8;
+                let y = self.rand.next_int(y_bound);
+                let z = origin_z + self.rand.next_int(16) + 8;
+                if y < 64 || self.rand.next_int(10) == 0 {
+                    generate_lake(world, &mut self.rand, x, y, z, 11);
+                }
+            }
+        }
+        let a123_biome = self.version.uses_a123_biomes().then(|| {
+            self.biome_manager
+                .load_block_generator_data(origin_x + 16, origin_z + 16, 1, 1)[0]
+        });
         for _ in 0..self.version.dungeon_attempts() {
             let x = origin_x + self.rand.next_int(16) + 8;
             let y = self.rand.next_int(128);
@@ -382,16 +462,25 @@ impl A104TerrainGenerator {
         let noise = self
             .mob_spawner_noise
             .generate_noise_2d(origin_x as f64 * 0.5, origin_z as f64 * 0.5);
-        let mut tree_count = ((noise / 8.0 + self.rand.next_double() * 4.0 + 4.0) / 3.0) as i32;
-        if tree_count < 0 {
+        let noise_tree_count = ((noise / 8.0 + self.rand.next_double() * 4.0 + 4.0) / 3.0) as i32;
+        let mut tree_count = noise_tree_count;
+        if let Some(biome) = a123_biome {
+            tree_count = biome.tree_count(noise_tree_count);
+        } else if tree_count < 0 {
             tree_count = 0;
         }
         if self.rand.next_int(10) == 0 {
             tree_count += 1;
         }
-        let use_big_tree = self.version.uses_a106_population() && self.rand.next_int(10) == 0;
+        let use_big_tree = (self.version.uses_a106_population() || self.version.uses_a123_biomes())
+            && self.rand.next_int(10) == 0;
+        let rainforest_big_tree =
+            a123_biome.is_some_and(|biome| biome.is_rainforest()) && self.rand.next_int(3) == 0;
         let mut big_tree = use_big_tree.then(BigTree::new);
-        for _ in 0..tree_count {
+        if rainforest_big_tree {
+            big_tree = Some(BigTree::new());
+        }
+        for _ in 0..tree_count.max(0) {
             let x = origin_x + self.rand.next_int(16) + 8;
             let z = origin_z + self.rand.next_int(16) + 8;
             let y = world.height_value(x, z);
@@ -408,19 +497,51 @@ impl A104TerrainGenerator {
 
         for _ in 0..2 {
             let (x, y, z) = self.next_population_position(origin_x, origin_z, 8, 128, 8);
-            generate_flower(world, &mut self.rand, x, y, z, BLOCK_YELLOW_FLOWER);
+            generate_flower(
+                world,
+                &mut self.rand,
+                x,
+                y,
+                z,
+                BLOCK_YELLOW_FLOWER,
+                options.process_mushroom_light,
+            );
         }
         if self.rand.next_int(2) == 0 {
             let (x, y, z) = self.next_population_position(origin_x, origin_z, 8, 128, 8);
-            generate_flower(world, &mut self.rand, x, y, z, BLOCK_RED_FLOWER);
+            generate_flower(
+                world,
+                &mut self.rand,
+                x,
+                y,
+                z,
+                BLOCK_RED_FLOWER,
+                options.process_mushroom_light,
+            );
         }
         if self.rand.next_int(4) == 0 {
             let (x, y, z) = self.next_population_position(origin_x, origin_z, 8, 128, 8);
-            generate_flower(world, &mut self.rand, x, y, z, BLOCK_BROWN_MUSHROOM);
+            generate_flower(
+                world,
+                &mut self.rand,
+                x,
+                y,
+                z,
+                BLOCK_BROWN_MUSHROOM,
+                options.process_mushroom_light,
+            );
         }
         if self.rand.next_int(8) == 0 {
             let (x, y, z) = self.next_population_position(origin_x, origin_z, 8, 128, 8);
-            generate_flower(world, &mut self.rand, x, y, z, BLOCK_RED_MUSHROOM);
+            generate_flower(
+                world,
+                &mut self.rand,
+                x,
+                y,
+                z,
+                BLOCK_RED_MUSHROOM,
+                options.process_mushroom_light,
+            );
         }
         if stage == PopulationStage::Vegetation {
             return;
@@ -440,7 +561,30 @@ impl A104TerrainGenerator {
         if stage == PopulationStage::Reeds {
             return;
         }
-        if self.version.uses_a106_population() {
+        if self.version.uses_a123_biomes() {
+            if self.rand.next_int(32) == 0 {
+                let x = origin_x + self.rand.next_int(16) + 8;
+                let y = self.rand.next_int(128);
+                let z = origin_z + self.rand.next_int(16) + 8;
+                generate_pumpkin(world, &mut self.rand, x, y, z);
+            }
+            if stage == PopulationStage::Pumpkins {
+                return;
+            }
+        } else if stage == PopulationStage::Pumpkins {
+            return;
+        }
+        if self.version.uses_a123_biomes() {
+            let cactus_count = a123_biome
+                .filter(|biome| biome.is_desert())
+                .map_or(0, |_| 10);
+            for _ in 0..cactus_count {
+                let x = origin_x + self.rand.next_int(16) + 8;
+                let y = self.rand.next_int(128);
+                let z = origin_z + self.rand.next_int(16) + 8;
+                generate_cactus(world, &mut self.rand, x, y, z);
+            }
+        } else if self.version.uses_a106_population() {
             let x = origin_x + self.rand.next_int(16) + 8;
             let y = self.rand.next_int(128);
             let z = origin_z + self.rand.next_int(16) + 8;
@@ -451,7 +595,19 @@ impl A104TerrainGenerator {
             let y_bound = self.rand.next_int(120) + 8;
             let y = self.rand.next_int(y_bound);
             let z = origin_z + self.rand.next_int(16) + 8;
-            generate_liquid(world, &mut self.rand, x, y, z, BLOCK_WATER_MOVING);
+            generate_liquid(
+                world,
+                &mut self.rand,
+                x,
+                y,
+                z,
+                if self.version.uses_a123_biomes() {
+                    // Alpha 1.2's waterStill constant is block id 8.
+                    BLOCK_WATER_MOVING
+                } else {
+                    BLOCK_WATER_MOVING
+                },
+            );
         }
         for _ in 0..20 {
             let x = origin_x + self.rand.next_int(16) + 8;
@@ -459,9 +615,43 @@ impl A104TerrainGenerator {
             let middle = self.rand.next_int(inner) + 8;
             let y = self.rand.next_int(middle);
             let z = origin_z + self.rand.next_int(16) + 8;
-            generate_liquid(world, &mut self.rand, x, y, z, BLOCK_LAVA_MOVING);
+            generate_liquid(
+                world,
+                &mut self.rand,
+                x,
+                y,
+                z,
+                if self.version.uses_a123_biomes() {
+                    // Alpha 1.2's lavaStill constant is block id 10.
+                    BLOCK_LAVA_MOVING
+                } else {
+                    BLOCK_LAVA_MOVING
+                },
+            );
         }
-        if self.snow_covered {
+        if self.version.uses_a123_biomes() {
+            let temperatures = self
+                .biome_manager
+                .temperatures(origin_x + 8, origin_z + 8, 16, 16);
+            for x in (origin_x + 8)..(origin_x + 24) {
+                for z in (origin_z + 8)..(origin_z + 24) {
+                    let local_x = (x - origin_x - 8) as usize;
+                    let local_z = (z - origin_z - 8) as usize;
+                    let y = world.top_solid_or_liquid_height(x, z);
+                    let temperature =
+                        temperatures[local_x * 16 + local_z] - (y - 64) as f64 / 64.0 * 0.3;
+                    if temperature < 0.5
+                        && y > 0
+                        && y < 128
+                        && world.get(x, y, z) == BLOCK_AIR
+                        && world.is_solid(x, y - 1, z)
+                        && world.get(x, y - 1, z) != BLOCK_ICE
+                    {
+                        world.set(x, y, z, BLOCK_SNOW);
+                    }
+                }
+            }
+        } else if self.snow_covered {
             for x in (origin_x + 8)..(origin_x + 24) {
                 for z in (origin_z + 8)..(origin_z + 24) {
                     let y = match self.version {
@@ -478,9 +668,9 @@ impl A104TerrainGenerator {
                         | MinecraftVersion::A1012
                         | MinecraftVersion::A1013
                         | MinecraftVersion::A1015
-                        | MinecraftVersion::A1017_02 => {
-                            world.top_solid_or_liquid_height(x, z)
-                        }
+                        | MinecraftVersion::A1017_02
+                        | MinecraftVersion::A123
+                        | MinecraftVersion::A126 => world.top_solid_or_liquid_height(x, z),
                     };
                     if y > 0
                         && y < 128
@@ -574,6 +764,27 @@ impl A104TerrainGenerator {
         depth_chunks: u32,
         layers: &[FeatureLayer],
     ) -> (SurfaceRegion, FeatureRegion) {
+        self.generate_populated_region_with_features_with_options(
+            min_chunk_x,
+            min_chunk_z,
+            width_chunks,
+            depth_chunks,
+            layers,
+            GenerationOptions::default(),
+        )
+    }
+
+    /// Generate a populated map region and selected feature points with
+    /// optional mushroom-light processing.
+    pub fn generate_populated_region_with_features_with_options(
+        &mut self,
+        min_chunk_x: i32,
+        min_chunk_z: i32,
+        width_chunks: u32,
+        depth_chunks: u32,
+        layers: &[FeatureLayer],
+        options: GenerationOptions,
+    ) -> (SurfaceRegion, FeatureRegion) {
         let width_chunks = width_chunks.clamp(1, 512);
         let depth_chunks = depth_chunks.clamp(1, 512);
 
@@ -605,9 +816,9 @@ impl A104TerrainGenerator {
             );
         }
 
-        let stage = PopulationStage::from_layers(&population_layers)
-            .unwrap_or(PopulationStage::Liquids);
-        let world = self.generate_populated_world(
+        let stage =
+            PopulationStage::from_layers(&population_layers).unwrap_or(PopulationStage::Liquids);
+        let world = self.generate_populated_world_with_options(
             min_chunk_x,
             min_chunk_z,
             width_chunks,
@@ -616,6 +827,10 @@ impl A104TerrainGenerator {
                 PopulationStage::Liquids
             } else {
                 stage
+            },
+            GenerationOptions {
+                process_mushroom_light: options.process_mushroom_light
+                    && layers.contains(&FeatureLayer::Vegetation),
             },
         );
         let mut cells = Vec::with_capacity(
@@ -670,6 +885,17 @@ impl A104TerrainGenerator {
         self.query_features(chunk_x, chunk_z, 1, 1, layers)
     }
 
+    /// Query one chunk with optional mushroom-light work.
+    pub fn query_chunk_features_with_options(
+        &mut self,
+        chunk_x: i32,
+        chunk_z: i32,
+        layers: &[FeatureLayer],
+        options: GenerationOptions,
+    ) -> FeatureRegion {
+        self.query_features_with_options(chunk_x, chunk_z, 1, 1, layers, options)
+    }
+
     /// Query any rectangular chunk range for selected population features.
     /// The returned points use absolute world block coordinates and include
     /// their generation height, so callers can inspect or render them without
@@ -681,6 +907,26 @@ impl A104TerrainGenerator {
         width_chunks: u32,
         depth_chunks: u32,
         layers: &[FeatureLayer],
+    ) -> FeatureRegion {
+        self.query_features_with_options(
+            min_chunk_x,
+            min_chunk_z,
+            width_chunks,
+            depth_chunks,
+            layers,
+            GenerationOptions::default(),
+        )
+    }
+
+    /// Query any rectangular chunk range with optional mushroom-light work.
+    pub fn query_features_with_options(
+        &mut self,
+        min_chunk_x: i32,
+        min_chunk_z: i32,
+        width_chunks: u32,
+        depth_chunks: u32,
+        layers: &[FeatureLayer],
+        options: GenerationOptions,
     ) -> FeatureRegion {
         let width_chunks = width_chunks.clamp(1, 512);
         let depth_chunks = depth_chunks.clamp(1, 512);
@@ -720,7 +966,7 @@ impl A104TerrainGenerator {
             points.extend(monolith_points);
             let stage = PopulationStage::from_layers(&population_layers)
                 .unwrap_or(PopulationStage::Liquids);
-            let world = self.generate_populated_world(
+            let world = self.generate_populated_world_with_options(
                 min_chunk_x,
                 min_chunk_z,
                 width_chunks,
@@ -729,6 +975,10 @@ impl A104TerrainGenerator {
                     PopulationStage::Liquids
                 } else {
                     stage
+                },
+                GenerationOptions {
+                    process_mushroom_light: options.process_mushroom_light
+                        && layers.contains(&FeatureLayer::Vegetation),
                 },
             );
             for chunk_z in 0..depth_chunks {
@@ -799,6 +1049,7 @@ impl A104TerrainGenerator {
                         max_chunk_x * CHUNK_SIZE as i32,
                         max_chunk_z * CHUNK_SIZE as i32,
                     )),
+                    GenerationOptions::default(),
                 );
             }
         }
@@ -884,6 +1135,28 @@ impl A104TerrainGenerator {
         layers: &[FeatureLayer],
         chunk_stride: u32,
     ) -> FeatureRegion {
+        self.query_features_sampled_with_options(
+            min_chunk_x,
+            min_chunk_z,
+            width_chunks,
+            depth_chunks,
+            layers,
+            chunk_stride,
+            GenerationOptions::default(),
+        )
+    }
+
+    /// Query sampled overlays with optional mushroom-light work.
+    pub fn query_features_sampled_with_options(
+        &mut self,
+        min_chunk_x: i32,
+        min_chunk_z: i32,
+        width_chunks: u32,
+        depth_chunks: u32,
+        layers: &[FeatureLayer],
+        chunk_stride: u32,
+        options: GenerationOptions,
+    ) -> FeatureRegion {
         let width_chunks = width_chunks.clamp(1, 512);
         let depth_chunks = depth_chunks.clamp(1, 512);
         let chunk_stride = chunk_stride.clamp(1, 64) as i32;
@@ -896,12 +1169,13 @@ impl A104TerrainGenerator {
                 .collect::<Vec<_>>();
             if !exact_layers.is_empty() {
                 points.extend(
-                    self.query_features(
+                    self.query_features_with_options(
                         min_chunk_x,
                         min_chunk_z,
                         width_chunks,
                         depth_chunks,
                         &exact_layers,
+                        GenerationOptions::default(),
                     )
                     .points,
                 );
@@ -926,7 +1200,7 @@ impl A104TerrainGenerator {
                 for local_x in (0..width_chunks as i32).step_by(chunk_stride as usize) {
                     let chunk_x = min_chunk_x + local_x;
                     let chunk_z = min_chunk_z + local_z;
-                    let mut world = self.generate_populated_world(
+                    let mut world = self.generate_populated_world_with_options(
                         chunk_x,
                         chunk_z,
                         1,
@@ -935,6 +1209,10 @@ impl A104TerrainGenerator {
                             PopulationStage::Liquids
                         } else {
                             stage
+                        },
+                        GenerationOptions {
+                            process_mushroom_light: options.process_mushroom_light
+                                && layers.contains(&FeatureLayer::Vegetation),
                         },
                     );
                     let blocks = world

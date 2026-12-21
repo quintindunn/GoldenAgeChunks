@@ -19,6 +19,8 @@ pub enum MinecraftVersion {
     A1013,
     A1015,
     A1017_02,
+    A123,
+    A126,
 }
 
 impl MinecraftVersion {
@@ -38,6 +40,8 @@ impl MinecraftVersion {
             Self::A1013 => "a1.0.13",
             Self::A1015 => "a1.0.15",
             Self::A1017_02 => "a1.0.17_02",
+            Self::A123 => "a1.2.3",
+            Self::A126 => "a1.2.6",
         }
     }
 
@@ -62,13 +66,23 @@ impl MinecraftVersion {
     pub(crate) fn uses_a1011_population(self) -> bool {
         matches!(
             self,
-            Self::A1011 | Self::A1012 | Self::A1013 | Self::A1015 | Self::A1017_02
+            Self::A1011
+                | Self::A1012
+                | Self::A1013
+                | Self::A1015
+                | Self::A1017_02
+                | Self::A123
+                | Self::A126
         )
+    }
+
+    pub(crate) fn uses_a123_biomes(self) -> bool {
+        matches!(self, Self::A123 | Self::A126)
     }
 
     pub(crate) fn dungeon_attempts(self) -> u32 {
         match self {
-            Self::A1015 | Self::A1017_02 => 8,
+            Self::A1015 | Self::A1017_02 | Self::A123 | Self::A126 => 8,
             _ => 4,
         }
     }
@@ -116,10 +130,18 @@ pub enum FeatureLayer {
     Liquids,
     Clay,
     Reeds,
+    Pumpkins,
+}
+
+/// Optional work that can be enabled for feature queries.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GenerationOptions {
+    /// Evaluate Minecraft's light threshold when placing mushrooms.
+    pub process_mushroom_light: bool,
 }
 
 impl FeatureLayer {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Ores,
         Self::Trees,
         Self::Vegetation,
@@ -128,6 +150,7 @@ impl FeatureLayer {
         Self::Liquids,
         Self::Clay,
         Self::Reeds,
+        Self::Pumpkins,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -140,6 +163,7 @@ impl FeatureLayer {
             Self::Liquids => "liquids",
             Self::Clay => "clay",
             Self::Reeds => "reeds",
+            Self::Pumpkins => "pumpkins",
         }
     }
 
@@ -153,6 +177,7 @@ impl FeatureLayer {
             "liquids" => Some(Self::Liquids),
             "clay" => Some(Self::Clay),
             "reeds" => Some(Self::Reeds),
+            "pumpkins" => Some(Self::Pumpkins),
             _ => None,
         }
     }

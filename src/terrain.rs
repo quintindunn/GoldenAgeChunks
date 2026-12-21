@@ -7,6 +7,10 @@ use crate::types::{SurfaceCell, SurfaceRegion, SurfaceView};
 
 impl A104TerrainGenerator {
     pub(crate) fn generate_terrain(&mut self, chunk_x: i32, chunk_z: i32, blocks: &mut [u8]) {
+        if self.version.uses_a123_biomes() {
+            self.generate_terrain_a123(chunk_x, chunk_z, blocks);
+            return;
+        }
         let x_size = 5;
         let y_size = 17;
         let z_size = 5;
@@ -55,6 +59,23 @@ impl A104TerrainGenerator {
         width_chunks: u32,
         depth_chunks: u32,
     ) -> SurfaceRegion {
+        if self.version.uses_a123_biomes() {
+            let mut cells = Vec::with_capacity(
+                width_chunks as usize * depth_chunks as usize * CHUNK_SIZE * CHUNK_SIZE,
+            );
+            for chunk_z in min_chunk_z..(min_chunk_z + depth_chunks as i32) {
+                for chunk_x in min_chunk_x..(min_chunk_x + width_chunks as i32) {
+                    cells.extend(self.generate_terrain_surface(chunk_x, chunk_z).cells);
+                }
+            }
+            return SurfaceRegion {
+                min_chunk_x,
+                min_chunk_z,
+                width_chunks,
+                depth_chunks,
+                cells,
+            };
+        }
         let field_x_size = width_chunks as usize * 4 + 1;
         let field_z_size = depth_chunks as usize * 4 + 1;
         self.initialize_noise_field(
@@ -119,6 +140,15 @@ impl A104TerrainGenerator {
         depth_chunks: u32,
         sample_step: u32,
     ) -> SurfaceView {
+        if self.version.uses_a123_biomes() {
+            return self.generate_a123_surface_view(
+                min_chunk_x,
+                min_chunk_z,
+                width_chunks,
+                depth_chunks,
+                sample_step,
+            );
+        }
         let width_chunks = width_chunks.clamp(1, 512);
         let depth_chunks = depth_chunks.clamp(1, 512);
         let sample_step = sample_step.clamp(1, 16);
@@ -268,8 +298,7 @@ impl A104TerrainGenerator {
 
         let coordinates = (0..width_chunks as i32)
             .flat_map(|local_chunk_x| {
-                (0..depth_chunks as i32)
-                    .map(move |local_chunk_z| (local_chunk_x, local_chunk_z))
+                (0..depth_chunks as i32).map(move |local_chunk_z| (local_chunk_x, local_chunk_z))
             })
             .collect::<Vec<_>>();
         let worker_count = std::thread::available_parallelism()
@@ -496,17 +525,10 @@ impl A104TerrainGenerator {
                     let cell = if sample_step == 1 {
                         self.surface_cell_from_column(chunk_x, chunk_z, local_x, local_z, mask)
                     } else {
-                        let (sand, gravel, stone) =
-                            self.generate_surface_noise_at_column(chunk_x, chunk_z, local_x, local_z);
+                        let (sand, gravel, stone) = self
+                            .generate_surface_noise_at_column(chunk_x, chunk_z, local_x, local_z);
                         self.surface_cell_from_noise(
-                            chunk_x,
-                            chunk_z,
-                            local_x,
-                            local_z,
-                            mask,
-                            sand,
-                            gravel,
-                            stone,
+                            chunk_x, chunk_z, local_x, local_z, mask, sand, gravel, stone,
                         )
                     };
                     cells.push((
@@ -765,9 +787,7 @@ impl A104TerrainGenerator {
     ) -> SurfaceCell {
         let sand = sand_noise + self.rand.next_double() * 0.2 > 0.0;
         let gravel = gravel_noise + self.rand.next_double() * 0.2 > 3.0;
-        let depth = (stone_noise / 3.0
-            + 3.0
-            + self.rand.next_double() * 0.25) as i32;
+        let depth = (stone_noise / 3.0 + 3.0 + self.rand.next_double() * 0.25) as i32;
         let mut remaining = -1;
         let mut top_block = BLOCK_GRASS;
         let mut filler_block = BLOCK_DIRT;
@@ -840,7 +860,7 @@ impl A104TerrainGenerator {
         })
     }
 
-    fn fill_terrain_from_noise(
+    pub(crate) fn fill_terrain_from_noise(
         &self,
         blocks: &mut [u8],
         field_x_offset: usize,
@@ -882,7 +902,11 @@ impl A104TerrainGenerator {
                                 let local_z = z_segment * 4 + z_step;
                                 let mut block = BLOCK_AIR;
                                 if local_y < 64 {
-                                    block = if self.snow_covered && local_y >= 63 {
+                                    let alpha_ice = self.version.uses_a123_biomes()
+                                        && local_y >= 63
+                                        && self.biome_manager.temperature[local_x * 16 + local_z]
+                                            < 0.5;
+                                    block = if alpha_ice || (self.snow_covered && local_y >= 63) {
                                         BLOCK_ICE
                                     } else {
                                         BLOCK_WATER_STILL
@@ -909,6 +933,10 @@ impl A104TerrainGenerator {
     }
 
     pub(crate) fn replace_surface_blocks(&mut self, chunk_x: i32, chunk_z: i32, blocks: &mut [u8]) {
+        if self.version.uses_a123_biomes() {
+            self.replace_surface_blocks_a123(chunk_x, chunk_z, blocks);
+            return;
+        }
         self.noise_gen4.generate_noise_octaves_into(
             chunk_x as f64 * 16.0,
             chunk_z as f64 * 16.0,

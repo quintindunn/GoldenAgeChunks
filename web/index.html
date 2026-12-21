@@ -46,7 +46,7 @@
       <label for="seed">Seed</label>
       <input id="seed" value="0" aria-label="World seed">
       <label for="version">Version</label>
-      <select id="version" aria-label="Minecraft version"><option>a1.0.4</option><option>a1.0.5</option><option>a1.0.6</option><option>a1.0.6_01</option><option>a1.0.6_03</option><option>a1.0.7</option><option>a1.0.8_01</option><option>a1.0.9</option><option>a1.0.10</option><option>a1.0.11</option><option>a1.0.12</option><option>a1.0.13</option><option>a1.0.15</option><option>a1.0.17_02</option></select>
+      <select id="version" aria-label="Minecraft version"><option>a1.0.4</option><option>a1.0.5</option><option>a1.0.6</option><option>a1.0.6_01</option><option>a1.0.6_03</option><option>a1.0.7</option><option>a1.0.8_01</option><option>a1.0.9</option><option>a1.0.10</option><option>a1.0.11</option><option>a1.0.12</option><option>a1.0.13</option><option>a1.0.15</option><option>a1.0.17_02</option><option>a1.2.3</option><option>a1.2.6</option></select>
       <label for="center-x">World X</label>
       <input id="center-x" class="coordinate" value="0" inputmode="numeric">
       <label for="center-z">World Z</label>
@@ -73,6 +73,7 @@
         <label class="check"><input class="feature-layer" data-layer="liquids" type="checkbox"> Liquid springs</label>
         <label class="check"><input class="feature-layer" data-layer="clay" type="checkbox"> Clay deposits</label>
         <label class="check"><input class="feature-layer" data-layer="reeds" type="checkbox"> Reeds</label>
+        <label class="check"><input class="feature-layer" data-layer="pumpkins" type="checkbox"> Pumpkins</label>
         <div id="feature-sampling-hint" class="hint feature-sampling-hint" hidden>Feature overlays are disabled while zoomed out; zoom in for exact results.</div>
       </div>
       <div class="group">
@@ -105,7 +106,7 @@
     const snowInput = document.getElementById('snow');
     const featureSamplingHint = document.getElementById('feature-sampling-hint');
     const featureInputs = [...document.querySelectorAll('.feature-layer')];
-    const sampledFeatureLayers = new Set(['ores', 'trees', 'vegetation', 'liquids', 'clay', 'reeds']);
+    const sampledFeatureLayers = new Set(['ores', 'trees', 'vegetation', 'liquids', 'clay', 'reeds', 'pumpkins']);
     let region = null;
     let cellBlocks = new Uint8Array();
     let cellHeights = new Uint8Array();
@@ -151,7 +152,7 @@
       17: 'Wood', 18: 'Leaves', 37: 'Yellow Flower', 38: 'Red Flower',
       39: 'Brown Mushroom', 40: 'Red Mushroom', 48: 'Mossy Cobblestone',
       52: 'Monster Spawner', 56: 'Diamond Ore', 73: 'Redstone Ore',
-      78: 'Snow', 79: 'Ice', 82: 'Clay', 83: 'Reeds'
+      78: 'Snow', 79: 'Ice', 82: 'Clay', 83: 'Reeds', 86: 'Pumpkin'
     };
 
     function rememberSeed() {
@@ -207,7 +208,8 @@
         monoliths: '#ff302f',
         liquids: { 8: '#4fa8ed', 10: '#ef7b39' },
         clay: '#a0a8b2',
-        reeds: '#5dae43'
+        reeds: '#5dae43',
+        pumpkins: '#e88932'
       };
       const layerColor = colors[feature.layer];
       return typeof layerColor === 'string' ? layerColor : (layerColor[feature.b] || '#ffffff');

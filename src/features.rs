@@ -46,6 +46,7 @@ pub(crate) fn collect_feature_points(
     let wants_liquids = layers.contains(&FeatureLayer::Liquids);
     let wants_clay = layers.contains(&FeatureLayer::Clay);
     let wants_reeds = layers.contains(&FeatureLayer::Reeds);
+    let wants_pumpkins = layers.contains(&FeatureLayer::Pumpkins);
 
     for local_z in 0..CHUNK_SIZE {
         for local_x in 0..CHUNK_SIZE {
@@ -68,6 +69,8 @@ pub(crate) fn collect_feature_points(
                     Some(FeatureLayer::Clay)
                 } else if wants_reeds && block_id == BLOCK_REED {
                     Some(FeatureLayer::Reeds)
+                } else if wants_pumpkins && block_id == BLOCK_PUMPKIN {
+                    Some(FeatureLayer::Pumpkins)
                 } else {
                     None
                 };

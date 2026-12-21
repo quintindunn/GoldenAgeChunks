@@ -1,5 +1,15 @@
 use seedmap::web_api::{render_features_query, render_map_query, SUPPORTED_VERSIONS};
 
+#[test]
+fn web_version_selector_lists_every_supported_version() {
+    let html = include_str!("../web/index.html");
+
+    for version in SUPPORTED_VERSIONS {
+        let option = format!("<option>{version}</option>");
+        assert!(html.contains(&option), "web selector is missing {version}");
+    }
+}
+
 fn json_number(body: &str, key: &str) -> u32 {
     let marker = format!("\"{key}\":");
     let start = body.find(&marker).expect("JSON key exists") + marker.len();
@@ -51,6 +61,7 @@ fn each_overlay_is_accepted_by_the_sampled_web_path() {
         "monoliths",
         "clay",
         "reeds",
+        "pumpkins",
         "liquids",
     ] {
         let body = render_map_query(&format!(
@@ -59,6 +70,16 @@ fn each_overlay_is_accepted_by_the_sampled_web_path() {
         assert!(body.contains("\"sample_step\":2"), "layer {layer}");
         assert!(body.contains("\"features\":["), "layer {layer}");
     }
+}
+
+#[test]
+fn pumpkin_overlay_returns_block_86_for_alpha_123() {
+    let body = render_features_query(
+        "version=a1.2.3&seed=5&x=0&z=0&radius=4&layers=pumpkins&feature_stride=1",
+    );
+    assert!(body.contains("\"features\":["));
+    assert!(body.contains("\"layer\":\"pumpkins\""));
+    assert!(body.contains("\"b\":86"));
 }
 
 #[test]
@@ -73,6 +94,7 @@ fn every_supported_version_accepts_every_overlay_layer() {
             "liquids",
             "clay",
             "reeds",
+            "pumpkins",
         ] {
             let body = render_features_query(&format!(
                 "version={version}&seed=12345&x=-1&z=-1&radius=1&layers={layer}&feature_stride=1"
@@ -109,6 +131,43 @@ fn exact_map_path_keeps_overlay_points_and_full_resolution() {
     assert_eq!(json_number(&body, "width"), 32);
     assert!(!body.contains("\"sample_step\""));
     assert!(body.contains("\"features\":["));
+}
+
+#[test]
+fn mushroom_light_is_opt_in_and_only_runs_for_vegetation() {
+    let mut found_difference = false;
+    for seed in [-987654321, -1, 0, 1, 1234, 12345, 867664123] {
+        let without_light = render_features_query(&format!(
+            "version=a1.2.3&seed={seed}&x=0&z=0&radius=4&layers=vegetation&feature_stride=1"
+        ));
+        let with_light = render_features_query(&format!(
+            "version=a1.2.3&seed={seed}&x=0&z=0&radius=4&layers=vegetation&feature_stride=1&mushroom_light=1"
+        ));
+        if with_light != without_light {
+            found_difference = true;
+            break;
+        }
+    }
+    assert!(
+        found_difference,
+        "mushroom_light should affect a vegetation query"
+    );
+
+    let explicitly_disabled = render_features_query(
+        "version=a1.2.3&seed=12345&x=0&z=0&radius=4&layers=vegetation&feature_stride=1&mushroom_light=0",
+    );
+    let default = render_features_query(
+        "version=a1.2.3&seed=12345&x=0&z=0&radius=4&layers=vegetation&feature_stride=1",
+    );
+    assert_eq!(explicitly_disabled, default);
+
+    let trees_without_light = render_features_query(
+        "version=a1.2.3&seed=12345&x=1&z=-1&radius=1&layers=trees&feature_stride=1",
+    );
+    let trees_with_light = render_features_query(
+        "version=a1.2.3&seed=12345&x=1&z=-1&radius=1&layers=trees&feature_stride=1&mushroom_light=1",
+    );
+    assert_eq!(trees_with_light, trees_without_light);
 }
 
 #[test]
@@ -193,7 +252,9 @@ fn a105_version_is_selectable_and_keeps_verified_terrain_output() {
             "a1.0.12",
             "a1.0.13",
             "a1.0.15",
-            "a1.0.17_02"
+            "a1.0.17_02",
+            "a1.2.3",
+            "a1.2.6"
         ]
     );
     let a104 = render_map_query(
@@ -253,7 +314,9 @@ fn a10601_version_is_selectable_and_keeps_a106_generation() {
             "a1.0.12",
             "a1.0.13",
             "a1.0.15",
-            "a1.0.17_02"
+            "a1.0.17_02",
+            "a1.2.3",
+            "a1.2.6"
         ]
     );
     let a106 = render_map_query(

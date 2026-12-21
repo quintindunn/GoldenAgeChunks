@@ -96,6 +96,18 @@ To validate the full populated world pipeline, run:
 bash tools/validate_a104_population.sh /path/to/MinecraftVersions-a1.0.4
 ```
 
+The a1.2.3 mushroom-light option is validated against the original Java
+population pipeline with the same representative seeds, coordinates, and
+snow states:
+
+```sh
+bash tools/validate_a123_mushroom_light.sh /path/to/MinecraftVersions-a1.2.3
+```
+
+This runs 60 populated chunk comparisons. The validator keeps the three known
+non-mushroom a1.2.3 flower differences explicit and fails on any other block
+difference, including a mushroom placement mismatch.
+
 That comparison includes the original population ordering and exact block edits
 across chunk borders.
 

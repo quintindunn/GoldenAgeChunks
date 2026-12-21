@@ -1,15 +1,55 @@
 //! Unit tests for the public generator facade and staged population paths.
 
-use crate::constants::WORLD_HEIGHT;
+use crate::constants::{BLOCK_LEAVES, BLOCK_PUMPKIN, BLOCK_STONE, WORLD_HEIGHT};
 use crate::features::{chunk_seed, collect_feature_points, surface_from_blocks};
 use crate::noise::JavaRandom;
-use crate::population::PopulationStage;
+use crate::population::{PopulationStage, PopulationWorld};
 use crate::{parse_seed, A104TerrainGenerator, FeatureLayer, MinecraftVersion};
 
 #[test]
 fn java_random_matches_known_value() {
     let mut random = JavaRandom::new(0);
     assert_eq!(random.next(32), -1_155_484_576);
+}
+
+#[test]
+fn alpha_leaves_are_transparent_to_sky_but_count_as_top_solid_blocks() {
+    let mut world = PopulationWorld::new(0, 0, 1, 1);
+    world.insert_chunk(0, 0, vec![0; 16 * 16 * 128]);
+    world.set(2, 70, 2, BLOCK_LEAVES);
+
+    assert_eq!(world.top_solid_or_liquid_height(2, 2), 71);
+    assert!(world.can_see_sky(2, 69, 2));
+
+    world.set(2, 71, 2, BLOCK_STONE);
+    assert!(!world.can_see_sky(2, 69, 2));
+}
+
+#[test]
+fn mushroom_light_value_applies_alpha_opacity_threshold() {
+    let mut world = PopulationWorld::new(0, 0, 1, 1);
+    world.insert_chunk(0, 0, vec![0; 16 * 16 * 128]);
+
+    world.set(2, 71, 2, BLOCK_LEAVES);
+    assert_eq!(world.mushroom_light_value(2, 70, 2), 14);
+
+    world.set(2, 72, 2, BLOCK_LEAVES);
+    assert_eq!(world.mushroom_light_value(2, 70, 2), 13);
+
+    world.set(2, 73, 2, BLOCK_STONE);
+    assert_eq!(world.mushroom_light_value(2, 70, 2), 0);
+}
+
+#[test]
+fn mushroom_light_value_includes_alpha_initial_block_light_column() {
+    let mut world = PopulationWorld::new(0, 0, 1, 1);
+    world.insert_chunk(0, 0, vec![0; 16 * 16 * 128]);
+
+    // ChunkProviderLoadOrGenerate seeds the old block-light map from y=31,
+    // even in a cave. This is why a1.2.3 rejects a mushroom at light 14.
+    world.set(2, 33, 2, BLOCK_STONE);
+    assert_eq!(world.mushroom_light_value(2, 31, 2), 14);
+    assert_eq!(world.mushroom_light_value(2, 32, 2), 13);
 }
 
 #[test]
@@ -244,6 +284,7 @@ fn staged_population_matches_full_generation_for_requested_layers() {
         (PopulationStage::Trees, FeatureLayer::Trees),
         (PopulationStage::Vegetation, FeatureLayer::Vegetation),
         (PopulationStage::Reeds, FeatureLayer::Reeds),
+        (PopulationStage::Pumpkins, FeatureLayer::Pumpkins),
         (PopulationStage::Liquids, FeatureLayer::Liquids),
     ];
 
@@ -278,6 +319,53 @@ fn staged_population_matches_full_generation_for_requested_layers() {
 }
 
 #[test]
+fn a123_pumpkins_are_queryable_and_stop_before_unrelated_population() {
+    let mut found = None;
+    for seed in 0..64_i64 {
+        let mut generator = A104TerrainGenerator::with_version(seed, MinecraftVersion::A123, false);
+        let features = generator.query_features(-4, -4, 8, 8, &[FeatureLayer::Pumpkins]);
+        if let Some(point) = features.points.first().copied() {
+            found = Some((seed, point));
+            break;
+        }
+    }
+
+    let (_seed, point) = found.expect("the deterministic pumpkin sample should contain a pumpkin");
+    assert_eq!(point.layer, FeatureLayer::Pumpkins);
+    assert_eq!(point.block_id, BLOCK_PUMPKIN);
+
+    let mut staged_generator =
+        A104TerrainGenerator::with_version(246813579, MinecraftVersion::A123, false);
+    let staged_world =
+        staged_generator.generate_populated_world(-1, 2, 2, 2, PopulationStage::Pumpkins);
+    let mut full_generator =
+        A104TerrainGenerator::with_version(246813579, MinecraftVersion::A123, false);
+    let full_world = full_generator.generate_populated_world(-1, 2, 2, 2, PopulationStage::Liquids);
+
+    for chunk_z in 2..4 {
+        for chunk_x in -1..1 {
+            let mut staged_points = Vec::new();
+            let mut full_points = Vec::new();
+            collect_feature_points(
+                chunk_x,
+                chunk_z,
+                staged_world.chunk(chunk_x, chunk_z).unwrap(),
+                &[FeatureLayer::Pumpkins],
+                &mut staged_points,
+            );
+            collect_feature_points(
+                chunk_x,
+                chunk_z,
+                full_world.chunk(chunk_x, chunk_z).unwrap(),
+                &[FeatureLayer::Pumpkins],
+                &mut full_points,
+            );
+            assert_eq!(staged_points, full_points);
+        }
+    }
+}
+
+#[test]
 fn every_supported_version_exercises_every_feature_layer() {
     let versions = [
         MinecraftVersion::A104,
@@ -294,6 +382,8 @@ fn every_supported_version_exercises_every_feature_layer() {
         MinecraftVersion::A1013,
         MinecraftVersion::A1015,
         MinecraftVersion::A1017_02,
+        MinecraftVersion::A123,
+        MinecraftVersion::A126,
     ];
 
     for version in versions {
