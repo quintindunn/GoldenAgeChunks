@@ -175,3 +175,12 @@ cargo run --release --bin benchmark_versions
 
 The recorded a1.0.4, a1.0.5-2149, a1.0.6, a1.0.6_01, a1.0.6_03, a1.0.7, a1.0.8_01, a1.0.9, a1.0.10, a1.0.11, a1.0.12, a1.0.13, a1.0.15, and a1.0.17_02 results are in
 [`benchmarks/version-benchmarks.md`](benchmarks/version-benchmarks.md).
+
+The web/API benchmark covers the radius-32 terrain and overlay request paths:
+
+```sh
+cargo run --release --bin benchmark_web
+```
+
+Its latest measurements are recorded in
+[`benchmarks/web-api-benchmarks.md`](benchmarks/web-api-benchmarks.md).

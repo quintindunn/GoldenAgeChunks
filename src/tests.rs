@@ -303,6 +303,36 @@ fn sampled_feature_queries_keep_structures_exact() {
 }
 
 #[test]
+fn sampled_population_queries_match_individual_chunk_queries() {
+    let layers = [
+        FeatureLayer::Ores,
+        FeatureLayer::Trees,
+        FeatureLayer::Vegetation,
+        FeatureLayer::Liquids,
+        FeatureLayer::Clay,
+        FeatureLayer::Reeds,
+        FeatureLayer::Pumpkins,
+    ];
+    let mut sampled_generator =
+        A104TerrainGenerator::with_version(12345, MinecraftVersion::A126, false);
+    let sampled = sampled_generator.query_features_sampled(-2, -2, 6, 6, &layers, 2);
+
+    let mut expected_generator =
+        A104TerrainGenerator::with_version(12345, MinecraftVersion::A126, false);
+    let mut expected = Vec::new();
+    for chunk_z in (-2..4).step_by(2) {
+        for chunk_x in (-2..4).step_by(2) {
+            expected.extend(
+                expected_generator
+                    .query_chunk_features(chunk_x, chunk_z, &layers)
+                    .points,
+            );
+        }
+    }
+    assert_eq!(sampled.points, expected);
+}
+
+#[test]
 fn dungeon_queries_match_full_population_surface_state() {
     for seed in [0, 1, 12345, -987654321] {
         let mut full = A104TerrainGenerator::new(seed);

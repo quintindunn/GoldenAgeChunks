@@ -1241,30 +1241,79 @@ impl A104TerrainGenerator {
             }
             let stage =
                 PopulationStage::from_layers(&sampled_layers).unwrap_or(PopulationStage::Liquids);
-            for local_z in (0..depth_chunks as i32).step_by(chunk_stride as usize) {
-                for local_x in (0..width_chunks as i32).step_by(chunk_stride as usize) {
-                    let chunk_x = min_chunk_x + local_x;
-                    let chunk_z = min_chunk_z + local_z;
-                    let mut world = self.generate_populated_world_with_options(
+            let coordinates = (0..depth_chunks as i32)
+                .step_by(chunk_stride as usize)
+                .flat_map(|local_z| {
+                    (0..width_chunks as i32)
+                        .step_by(chunk_stride as usize)
+                        .map(move |local_x| (min_chunk_x + local_x, min_chunk_z + local_z))
+                })
+                .collect::<Vec<_>>();
+            let worker_count = std::thread::available_parallelism()
+                .map(|count| count.get())
+                .unwrap_or(1)
+                .min(coordinates.len());
+            let population_stage = if self.snow_covered {
+                PopulationStage::Liquids
+            } else {
+                stage
+            };
+            let generation_options = GenerationOptions {
+                process_mushroom_light: options.process_mushroom_light
+                    && layers.contains(&FeatureLayer::Vegetation),
+            };
+            let mut sampled_points = (0..coordinates.len())
+                .map(|_| Vec::<FeaturePoint>::new())
+                .collect::<Vec<_>>();
+
+            if worker_count == 1 {
+                let mut worker = self.clone_for_worker();
+                for (index, (chunk_x, chunk_z)) in coordinates.into_iter().enumerate() {
+                    sampled_points[index] = worker.query_sampled_chunk_points(
                         chunk_x,
                         chunk_z,
-                        1,
-                        1,
-                        if self.snow_covered {
-                            PopulationStage::Liquids
-                        } else {
-                            stage
-                        },
-                        GenerationOptions {
-                            process_mushroom_light: options.process_mushroom_light
-                                && layers.contains(&FeatureLayer::Vegetation),
-                        },
+                        population_stage,
+                        &sampled_layers,
+                        generation_options,
                     );
-                    let blocks = world
-                        .take_chunk(chunk_x, chunk_z)
-                        .expect("sampled terrain chunk exists");
-                    collect_feature_points(chunk_x, chunk_z, &blocks, &sampled_layers, &mut points);
                 }
+            } else {
+                let mut worker_coordinates = (0..worker_count)
+                    .map(|_| Vec::new())
+                    .collect::<Vec<Vec<(usize, i32, i32)>>>();
+                for (index, (chunk_x, chunk_z)) in coordinates.into_iter().enumerate() {
+                    worker_coordinates[index % worker_count].push((index, chunk_x, chunk_z));
+                }
+                let (sender, receiver) = std::sync::mpsc::channel();
+                let worker_template = self.clone_for_worker();
+                std::thread::scope(|scope| {
+                    for coordinates in worker_coordinates {
+                        let sender = sender.clone();
+                        let mut worker = worker_template.clone();
+                        let sampled_layers = &sampled_layers;
+                        scope.spawn(move || {
+                            for (index, chunk_x, chunk_z) in coordinates {
+                                let points = worker.query_sampled_chunk_points(
+                                    chunk_x,
+                                    chunk_z,
+                                    population_stage,
+                                    sampled_layers,
+                                    generation_options,
+                                );
+                                sender
+                                    .send((index, points))
+                                    .expect("feature receiver exists");
+                            }
+                        });
+                    }
+                    drop(sender);
+                    for (index, chunk_points) in receiver {
+                        sampled_points[index] = chunk_points;
+                    }
+                });
+            }
+            for chunk_points in sampled_points {
+                points.extend(chunk_points);
             }
         }
         FeatureRegion {
@@ -1274,5 +1323,23 @@ impl A104TerrainGenerator {
             depth_chunks,
             points,
         }
+    }
+
+    fn query_sampled_chunk_points(
+        &mut self,
+        chunk_x: i32,
+        chunk_z: i32,
+        stage: PopulationStage,
+        layers: &[FeatureLayer],
+        options: GenerationOptions,
+    ) -> Vec<FeaturePoint> {
+        let mut world =
+            self.generate_populated_world_with_options(chunk_x, chunk_z, 1, 1, stage, options);
+        let blocks = world
+            .take_chunk(chunk_x, chunk_z)
+            .expect("sampled terrain chunk exists");
+        let mut points = Vec::new();
+        collect_feature_points(chunk_x, chunk_z, &blocks, layers, &mut points);
+        points
     }
 }
