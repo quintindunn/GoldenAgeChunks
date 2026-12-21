@@ -47,6 +47,10 @@ The complete Rust and HTTP API reference is in
 The repeatable procedure for adding another Minecraft version is in
 [`docs/version-porting.md`](docs/version-porting.md).
 
+The optional GPU noise prototype and the planned CPU/GPU fallback contract are
+documented in [`docs/gpu-noise.md`](docs/gpu-noise.md). CPU remains the default
+and exact generation path.
+
 The generation API is re-exported from `src/lib.rs` and intentionally uses chunk coordinates; the local viewer is a thin presentation layer that translates user-entered world block coordinates before querying it.
 
 ## Code layout

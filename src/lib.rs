@@ -11,6 +11,7 @@ mod caves;
 mod constants;
 mod features;
 mod generator;
+pub mod gpu_noise;
 mod monoliths;
 mod noise;
 mod population;
@@ -22,6 +23,7 @@ mod types;
 pub mod web_api;
 
 pub use generator::A104TerrainGenerator;
+pub use gpu_noise::{probe_noise_gpu, GpuNoiseReport};
 pub use render::block_color;
 pub use seed::parse_seed;
 pub use types::*;

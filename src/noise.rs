@@ -195,6 +195,23 @@ impl NoiseGeneratorOctaves {
         }
         result
     }
+
+    /// Export the immutable Perlin state needed by the optional GPU
+    /// prototype. The normal CPU generator never calls this path.
+    pub(crate) fn gpu_f32_parameters(&self) -> (Vec<i32>, Vec<[f32; 4]>) {
+        let mut permutations = Vec::with_capacity(self.generators.len() * 512);
+        let mut offsets = Vec::with_capacity(self.generators.len());
+        for generator in &self.generators {
+            permutations.extend_from_slice(&generator.permutations);
+            offsets.push([
+                generator.x_coord as f32,
+                generator.y_coord as f32,
+                generator.z_coord as f32,
+                0.0,
+            ]);
+        }
+        (permutations, offsets)
+    }
 }
 
 impl NoiseGeneratorOctaves2 {
