@@ -775,6 +775,10 @@ pub(crate) fn generate_pumpkin(
             && !world.is_solid(px, py, pz)
         {
             world.set(px, py, pz, BLOCK_PUMPKIN);
+            // The original WorldGenPumpkin stores a random block metadata
+            // value even though the map only needs the block ID. Consume it
+            // so subsequent placement attempts keep the Java RNG sequence.
+            let _metadata = random.next_int(4);
         }
     }
 }

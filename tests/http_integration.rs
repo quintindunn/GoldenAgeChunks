@@ -83,6 +83,16 @@ fn pumpkin_overlay_returns_block_86_for_alpha_123() {
 }
 
 #[test]
+fn alpha_123_pumpkin_rng_matches_reported_world_coordinate() {
+    let body = render_features_query(
+        "version=a1.2.3&seed=3207526784079170073&x=-9&z=-194&radius=1&layers=pumpkins&feature_stride=1",
+    );
+
+    assert!(!body.contains("\"x\":-141,\"y\":67,\"z\":-3100,\"b\":86"));
+    assert!(body.contains("\"x\":-140,\"y\":68,\"z\":-3095,\"b\":86"));
+}
+
+#[test]
 fn every_supported_version_accepts_every_overlay_layer() {
     for version in SUPPORTED_VERSIONS {
         for layer in [
