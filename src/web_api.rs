@@ -1,6 +1,9 @@
 //! The JSON map endpoints shared by the small HTTP server and integration tests.
 
-use crate::{parse_seed, A104TerrainGenerator, FeatureLayer, GenerationOptions, MinecraftVersion};
+use crate::{
+    parse_seed, A104TerrainGenerator, FeatureLayer, GenerationOptions, MinecraftVersion,
+    TerrainBackend,
+};
 use std::collections::HashMap;
 
 pub const SUPPORTED_VERSIONS: [&str; 16] = [
@@ -43,7 +46,12 @@ pub fn render_map_query(query: &str) -> String {
     let diameter = radius * 2;
     let layers = requested_feature_layers(&parameters, false);
     let generation_options = mushroom_light_options(&parameters, &layers);
-    let mut generator = generator_for_version(version, seed, snow_covered);
+    let terrain_backend = if layers.is_empty() && !snow_covered {
+        TerrainBackend::Auto
+    } else {
+        TerrainBackend::Cpu
+    };
+    let mut generator = generator_for_version(version, seed, snow_covered, terrain_backend);
     let min_chunk_x = center_x - radius as i32;
     let min_chunk_z = center_z - radius as i32;
     let sample_step = parameters
@@ -118,7 +126,12 @@ pub fn render_features_query(query: &str) -> String {
         .unwrap_or(1)
         .clamp(1, 64);
     let diameter = radius * 2;
-    let mut generator = generator_for_version(version, seed, snow_parameter(&parameters));
+    let mut generator = generator_for_version(
+        version,
+        seed,
+        snow_parameter(&parameters),
+        TerrainBackend::Cpu,
+    );
     let features = if feature_stride > 1 {
         generator.query_features_sampled_with_options(
             center_x - radius as i32,
@@ -164,42 +177,109 @@ fn requested_version(parameters: &HashMap<String, String>) -> &'static str {
     }
 }
 
-fn generator_for_version(version: &str, seed: i64, snow_covered: bool) -> A104TerrainGenerator {
+fn generator_for_version(
+    version: &str,
+    seed: i64,
+    snow_covered: bool,
+    backend: TerrainBackend,
+) -> A104TerrainGenerator {
     match version {
-        "a1.0.4" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A104, snow_covered),
-        "a1.0.5" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A105, snow_covered),
-        "a1.0.6" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A106, snow_covered),
-        "a1.0.6_01" => {
-            A104TerrainGenerator::with_version(seed, MinecraftVersion::A10601, snow_covered)
-        }
-        "a1.0.6_03" => {
-            A104TerrainGenerator::with_version(seed, MinecraftVersion::A10603, snow_covered)
-        }
-        "a1.0.7" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A107, snow_covered),
-        "a1.0.8_01" => {
-            A104TerrainGenerator::with_version(seed, MinecraftVersion::A10801, snow_covered)
-        }
-        "a1.0.9" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A109, snow_covered),
-        "a1.0.10" => {
-            A104TerrainGenerator::with_version(seed, MinecraftVersion::A1010, snow_covered)
-        }
-        "a1.0.11" => {
-            A104TerrainGenerator::with_version(seed, MinecraftVersion::A1011, snow_covered)
-        }
-        "a1.0.12" => {
-            A104TerrainGenerator::with_version(seed, MinecraftVersion::A1012, snow_covered)
-        }
-        "a1.0.13" => {
-            A104TerrainGenerator::with_version(seed, MinecraftVersion::A1013, snow_covered)
-        }
-        "a1.0.15" => {
-            A104TerrainGenerator::with_version(seed, MinecraftVersion::A1015, snow_covered)
-        }
-        "a1.0.17_02" => {
-            A104TerrainGenerator::with_version(seed, MinecraftVersion::A1017_02, snow_covered)
-        }
-        "a1.2.3" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A123, snow_covered),
-        "a1.2.6" => A104TerrainGenerator::with_version(seed, MinecraftVersion::A126, snow_covered),
+        "a1.0.4" => A104TerrainGenerator::with_version_and_backend(
+            seed,
+            MinecraftVersion::A104,
+            snow_covered,
+            backend,
+        ),
+        "a1.0.5" => A104TerrainGenerator::with_version_and_backend(
+            seed,
+            MinecraftVersion::A105,
+            snow_covered,
+            backend,
+        ),
+        "a1.0.6" => A104TerrainGenerator::with_version_and_backend(
+            seed,
+            MinecraftVersion::A106,
+            snow_covered,
+            backend,
+        ),
+        "a1.0.6_01" => A104TerrainGenerator::with_version_and_backend(
+            seed,
+            MinecraftVersion::A10601,
+            snow_covered,
+            backend,
+        ),
+        "a1.0.6_03" => A104TerrainGenerator::with_version_and_backend(
+            seed,
+            MinecraftVersion::A10603,
+            snow_covered,
+            backend,
+        ),
+        "a1.0.7" => A104TerrainGenerator::with_version_and_backend(
+            seed,
+            MinecraftVersion::A107,
+            snow_covered,
+            backend,
+        ),
+        "a1.0.8_01" => A104TerrainGenerator::with_version_and_backend(
+            seed,
+            MinecraftVersion::A10801,
+            snow_covered,
+            backend,
+        ),
+        "a1.0.9" => A104TerrainGenerator::with_version_and_backend(
+            seed,
+            MinecraftVersion::A109,
+            snow_covered,
+            backend,
+        ),
+        "a1.0.10" => A104TerrainGenerator::with_version_and_backend(
+            seed,
+            MinecraftVersion::A1010,
+            snow_covered,
+            backend,
+        ),
+        "a1.0.11" => A104TerrainGenerator::with_version_and_backend(
+            seed,
+            MinecraftVersion::A1011,
+            snow_covered,
+            backend,
+        ),
+        "a1.0.12" => A104TerrainGenerator::with_version_and_backend(
+            seed,
+            MinecraftVersion::A1012,
+            snow_covered,
+            backend,
+        ),
+        "a1.0.13" => A104TerrainGenerator::with_version_and_backend(
+            seed,
+            MinecraftVersion::A1013,
+            snow_covered,
+            backend,
+        ),
+        "a1.0.15" => A104TerrainGenerator::with_version_and_backend(
+            seed,
+            MinecraftVersion::A1015,
+            snow_covered,
+            backend,
+        ),
+        "a1.0.17_02" => A104TerrainGenerator::with_version_and_backend(
+            seed,
+            MinecraftVersion::A1017_02,
+            snow_covered,
+            backend,
+        ),
+        "a1.2.3" => A104TerrainGenerator::with_version_and_backend(
+            seed,
+            MinecraftVersion::A123,
+            snow_covered,
+            backend,
+        ),
+        "a1.2.6" => A104TerrainGenerator::with_version_and_backend(
+            seed,
+            MinecraftVersion::A126,
+            snow_covered,
+            backend,
+        ),
         _ => unreachable!("version was normalized before generator creation"),
     }
 }

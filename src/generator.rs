@@ -4,6 +4,7 @@ use crate::big_tree::BigTree;
 use crate::biome::{Biome, BiomeManager};
 use crate::constants::*;
 use crate::features::{chunk_seed, collect_feature_points, surface_from_blocks};
+use crate::gpu_noise::{shared_gpu_noise_context, GpuNoiseContext};
 use crate::noise::{JavaRandom, NoiseBuffers, NoiseGeneratorOctaves};
 use crate::population::{
     generate_cactus, generate_clay, generate_dungeon, generate_flower, generate_lake,
@@ -11,6 +12,7 @@ use crate::population::{
     skip_minable, skip_reeds, PopulationStage, PopulationWorld,
 };
 use crate::types::*;
+use std::sync::Arc;
 
 /// The a1.0.4 terrain generator.
 ///
@@ -35,6 +37,8 @@ pub struct A104TerrainGenerator {
     pub(crate) biome_manager: BiomeManager,
     pub(crate) a123_biomes: Vec<Biome>,
     pub(crate) noise_buffers: NoiseBuffers,
+    pub(crate) terrain_backend: TerrainBackend,
+    pub(crate) gpu_noise: Option<Arc<GpuNoiseContext>>,
 }
 
 impl A104TerrainGenerator {
@@ -53,7 +57,27 @@ impl A104TerrainGenerator {
     /// terrain reuse the same terrain/noise path and only vary population
     /// behavior where the reference source differs.
     pub fn with_version(world_seed: i64, version: MinecraftVersion, snow_covered: bool) -> Self {
+        Self::with_version_and_backend(world_seed, version, snow_covered, TerrainBackend::Cpu)
+    }
+
+    /// Construct a generator with an explicit visual terrain backend.
+    /// Population and exact feature queries remain CPU-authoritative.
+    pub fn with_version_and_backend(
+        world_seed: i64,
+        version: MinecraftVersion,
+        snow_covered: bool,
+        requested_backend: TerrainBackend,
+    ) -> Self {
         let mut rand = JavaRandom::new(world_seed);
+        let gpu_noise = match requested_backend {
+            TerrainBackend::Cpu => None,
+            TerrainBackend::Auto | TerrainBackend::Gpu => shared_gpu_noise_context(),
+        };
+        let terrain_backend = if gpu_noise.is_some() {
+            requested_backend
+        } else {
+            TerrainBackend::Cpu
+        };
         Self {
             world_seed,
             snow_covered,
@@ -70,7 +94,14 @@ impl A104TerrainGenerator {
             biome_manager: BiomeManager::new(world_seed),
             a123_biomes: Vec::new(),
             noise_buffers: NoiseBuffers::default(),
+            terrain_backend,
+            gpu_noise,
         }
+    }
+
+    /// Returns the backend actually available for visual terrain generation.
+    pub fn terrain_backend(&self) -> TerrainBackend {
+        self.terrain_backend
     }
 
     pub fn world_seed(&self) -> i64 {
@@ -352,6 +383,8 @@ impl A104TerrainGenerator {
             biome_manager: self.biome_manager.clone(),
             a123_biomes: self.a123_biomes.clone(),
             noise_buffers: NoiseBuffers::default(),
+            terrain_backend: self.terrain_backend,
+            gpu_noise: self.gpu_noise.clone(),
         }
     }
 

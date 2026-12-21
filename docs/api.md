@@ -62,6 +62,12 @@ pub fn A104TerrainGenerator::with_version(
     version: MinecraftVersion,
     snow_covered: bool,
 ) -> Self
+pub fn A104TerrainGenerator::with_version_and_backend(
+    world_seed: i64,
+    version: MinecraftVersion,
+    snow_covered: bool,
+    backend: TerrainBackend,
+) -> Self
 ```
 
 `new` creates a normal world. `with_snow_covered` reproduces the old
@@ -69,6 +75,12 @@ world-level `snowCovered` setting when it is known from a save. Use
 `with_version` when population behavior must match a specific supported
 version; terrain-only methods remain shared where the reference versions have
 identical terrain code.
+
+`new` and `with_version` use exact CPU generation. `with_version_and_backend`
+accepts `TerrainBackend::Cpu`, `Gpu`, or `Auto`; GPU acceleration applies only
+to visual terrain surface/view generation and falls back to CPU when no
+eligible hardware adapter is available. Feature queries and populated
+generation remain CPU-authoritative.
 
 Supported version values are `MinecraftVersion::A104`, `A105`, `A106`,
 `A10601`, `A10603`, `A107`, `A10801`, `A109`, `A1010`, `A1011`, `A1012`,

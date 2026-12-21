@@ -23,6 +23,19 @@ pub enum MinecraftVersion {
     A126,
 }
 
+/// Selects the backend used for visual terrain fields.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TerrainBackend {
+    /// Always use the authoritative f64 CPU implementation.
+    Cpu,
+    /// Use a hardware GPU when available, otherwise fall back to CPU.
+    #[default]
+    Auto,
+    /// Request GPU terrain generation, with CPU fallback if initialization
+    /// fails. This is useful for callers that want to report the fallback.
+    Gpu,
+}
+
 impl MinecraftVersion {
     pub fn as_str(self) -> &'static str {
         match self {

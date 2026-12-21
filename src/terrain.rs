@@ -1034,10 +1034,34 @@ impl A104TerrainGenerator {
         y_size: usize,
         z_size: usize,
     ) {
-        self.initialize_noise_field_spaced(x, y, z, x_size, y_size, z_size, 1, 1);
+        self.initialize_noise_field_spaced_cpu(x, y, z, x_size, y_size, z_size, 1, 1);
     }
 
     pub(crate) fn initialize_noise_field_spaced(
+        &mut self,
+        x: i32,
+        y: i32,
+        z: i32,
+        x_size: usize,
+        y_size: usize,
+        z_size: usize,
+        x_spacing: usize,
+        z_spacing: usize,
+    ) {
+        if let Some(gpu) = self.gpu_noise.clone() {
+            match self.initialize_noise_field_gpu(
+                &gpu, x, y, z, x_size, y_size, z_size, x_spacing, z_spacing,
+            ) {
+                Ok(()) => return,
+                Err(error) => eprintln!("GPU terrain fallback to CPU: {error}"),
+            }
+        }
+        self.initialize_noise_field_spaced_cpu(
+            x, y, z, x_size, y_size, z_size, x_spacing, z_spacing,
+        );
+    }
+
+    fn initialize_noise_field_spaced_cpu(
         &mut self,
         x: i32,
         y: i32,
@@ -1162,7 +1186,106 @@ impl A104TerrainGenerator {
         self.noise_buffers.noise3 = noise3;
         self.noise_buffers.noise1 = noise1;
         self.noise_buffers.noise2 = noise2;
+        self.rebuild_terrain_density(x_size, y_size, z_size);
+    }
 
+    fn initialize_noise_field_gpu(
+        &mut self,
+        gpu: &crate::gpu_noise::GpuNoiseContext,
+        x: i32,
+        y: i32,
+        z: i32,
+        x_size: usize,
+        y_size: usize,
+        z_size: usize,
+        x_spacing: usize,
+        z_spacing: usize,
+    ) -> Result<(), String> {
+        let noise6 = gpu.generate_octaves(
+            &self.noise_gen6,
+            x as f64,
+            y as f64,
+            z as f64,
+            x_size,
+            1,
+            z_size,
+            1.0,
+            0.0,
+            1.0,
+            x_spacing,
+            z_spacing,
+            false,
+        )?;
+        let noise7 = gpu.generate_octaves(
+            &self.noise_gen7,
+            x as f64,
+            y as f64,
+            z as f64,
+            x_size,
+            1,
+            z_size,
+            100.0,
+            0.0,
+            100.0,
+            x_spacing,
+            z_spacing,
+            false,
+        )?;
+        let noise3 = gpu.generate_octaves(
+            &self.noise_gen3,
+            x as f64,
+            y as f64,
+            z as f64,
+            x_size,
+            y_size,
+            z_size,
+            684.412 / 80.0,
+            684.412 / 160.0,
+            684.412 / 80.0,
+            x_spacing,
+            z_spacing,
+            false,
+        )?;
+        let noise1 = gpu.generate_octaves(
+            &self.noise_gen1,
+            x as f64,
+            y as f64,
+            z as f64,
+            x_size,
+            y_size,
+            z_size,
+            684.412,
+            684.412,
+            684.412,
+            x_spacing,
+            z_spacing,
+            false,
+        )?;
+        let noise2 = gpu.generate_octaves(
+            &self.noise_gen2,
+            x as f64,
+            y as f64,
+            z as f64,
+            x_size,
+            y_size,
+            z_size,
+            684.412,
+            684.412,
+            684.412,
+            x_spacing,
+            z_spacing,
+            false,
+        )?;
+        self.noise_buffers.noise6 = noise6;
+        self.noise_buffers.noise7 = noise7;
+        self.noise_buffers.noise3 = noise3;
+        self.noise_buffers.noise1 = noise1;
+        self.noise_buffers.noise2 = noise2;
+        self.rebuild_terrain_density(x_size, y_size, z_size);
+        Ok(())
+    }
+
+    fn rebuild_terrain_density(&mut self, x_size: usize, y_size: usize, z_size: usize) {
         self.noise_buffers
             .terrain
             .resize(x_size * y_size * z_size, 0.0);

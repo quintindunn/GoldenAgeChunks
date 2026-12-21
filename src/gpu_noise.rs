@@ -1,12 +1,15 @@
 //! Optional WebGPU f32 noise prototype.
 //!
-//! This module is deliberately not used by the normal generator. It computes
-//! one of the large 3-D terrain noise fields on a GPU and compares the result
-//! with the authoritative CPU f64 implementation. A later integration can
-//! compose all terrain fields behind an explicit opt-in setting.
+//! Terrain-only GPU noise backend and diagnostic comparison tools.
+//!
+//! The normal generator uses this backend only for visual terrain requests
+//! when the web layer selects `TerrainBackend::Auto` or `Gpu`. Exact library
+//! generation and all population/feature queries remain on the CPU path.
 
 use crate::generator::A104TerrainGenerator;
+use crate::noise::NoiseGeneratorOctaves;
 use bytemuck::{Pod, Zeroable};
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 use wgpu::util::DeviceExt;
 
@@ -25,6 +28,7 @@ struct Params {
     z_step: u32,
     octave_count: u32,
     total: u32,
+    horizontal: u32,
 };
 
 @group(0) @binding(0) var<storage, read> permutations: array<i32>;
@@ -108,6 +112,33 @@ fn perlin(
     );
 }
 
+fn perlin_horizontal(generator: u32, x: f32, z: f32) -> f32 {
+    let x_floor = i32(floor(x));
+    let z_floor = i32(floor(z));
+    let x_hash = x_floor & 255;
+    let z_hash = z_floor & 255;
+    let x_fraction = x - f32(x_floor);
+    let z_fraction = z - f32(z_floor);
+    let x_fade = fade(x_fraction);
+    let z_fade = fade(z_fraction);
+
+    let a = perm(generator, x_hash);
+    let b = perm(generator, a) + z_hash;
+    let c = perm(generator, x_hash + 1);
+    let d = perm(generator, c) + z_hash;
+    let lower = lerp(
+        x_fade,
+        grad(perm(generator, b), x_fraction, 0.0, z_fraction),
+        grad(perm(generator, d), x_fraction - 1.0, 0.0, z_fraction),
+    );
+    let upper = lerp(
+        x_fade,
+        grad(perm(generator, b + 1), x_fraction, 0.0, z_fraction - 1.0),
+        grad(perm(generator, d + 1), x_fraction - 1.0, 0.0, z_fraction - 1.0),
+    );
+    return lerp(z_fade, lower, upper);
+}
+
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let index = id.x;
@@ -123,13 +154,18 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
     var value = 0.0;
     var amplitude = 1.0;
-    for (var octave = 0u; octave < params.octave_count; octave = octave + 1u) {
-        let offset = offsets[octave];
-        let sample_x = (params.base_x + f32(x_index * params.x_step))
-            * params.x_scale * amplitude + offset.x;
+        for (var octave = 0u; octave < params.octave_count; octave = octave + 1u) {
+            let offset = offsets[octave];
+            let sample_x = (params.base_x + f32(x_index * params.x_step))
+                * params.x_scale * amplitude + offset.x;
         let sample_y = (params.base_y + f32(y_index)) * params.y_scale * amplitude + offset.y;
-        let sample_z = (params.base_z + f32(z_index * params.z_step))
-            * params.z_scale * amplitude + offset.z;
+            let sample_z = (params.base_z + f32(z_index * params.z_step))
+                * params.z_scale * amplitude + offset.z;
+            if params.horizontal != 0u {
+                value = value + perlin_horizontal(octave, sample_x, sample_z) / amplitude;
+                amplitude = amplitude * 0.5;
+                continue;
+            }
         let y_floor = i32(floor(sample_y));
         let y_hash = y_floor & 255;
         let current_y_fraction = sample_y - f32(y_floor);
@@ -173,6 +209,256 @@ struct Params {
     z_step: u32,
     octave_count: u32,
     total: u32,
+    horizontal: u32,
+}
+
+pub(crate) struct GpuNoiseContext {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    pipeline: wgpu::ComputePipeline,
+    bind_group_layout: wgpu::BindGroupLayout,
+    adapter_name: String,
+}
+
+impl GpuNoiseContext {
+    fn new(require_hardware: bool) -> Result<Self, String> {
+        pollster::block_on(Self::new_async(require_hardware))
+    }
+
+    async fn new_async(require_hardware: bool) -> Result<Self, String> {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: None,
+                force_fallback_adapter: false,
+                apply_limit_buckets: false,
+            })
+            .await
+            .map_err(|error| format!("GPU adapter unavailable: {error}"))?;
+        let info = adapter.get_info();
+        if require_hardware && matches!(info.device_type, wgpu::DeviceType::Cpu) {
+            return Err(format!(
+                "software GPU adapter is not eligible: {}",
+                info.name
+            ));
+        }
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor {
+                label: Some("seedmap GPU noise backend"),
+                required_features: wgpu::Features::empty(),
+                required_limits: wgpu::Limits::default(),
+                default_queue: wgpu::QueueDescriptor::default(),
+                experimental_features: wgpu::ExperimentalFeatures::default(),
+                memory_hints: wgpu::MemoryHints::Performance,
+                trace: wgpu::Trace::Off,
+            })
+            .await
+            .map_err(|error| format!("GPU device unavailable: {error}"))?;
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("GPU Perlin f32 shader"),
+            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+        });
+        let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("GPU noise bind group layout"),
+            entries: &[
+                storage_entry(0, true),
+                storage_entry(1, true),
+                storage_entry(2, false),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("GPU noise pipeline layout"),
+            bind_group_layouts: &[Some(&bind_group_layout)],
+            immediate_size: 0,
+        });
+        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("GPU Perlin f32 pipeline"),
+            layout: Some(&pipeline_layout),
+            module: &shader,
+            entry_point: Some("main"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            cache: None,
+        });
+        Ok(Self {
+            device,
+            queue,
+            pipeline,
+            bind_group_layout,
+            adapter_name: info.name,
+        })
+    }
+
+    fn adapter_name(&self) -> &str {
+        &self.adapter_name
+    }
+
+    fn generate_noise_field(
+        &self,
+        permutations: &[i32],
+        offsets: &[[f32; 4]],
+        params: Params,
+    ) -> Result<Vec<f32>, String> {
+        let total = params.total as usize;
+        let permutation_buffer =
+            self.device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("Perlin permutations"),
+                    contents: bytemuck::cast_slice(permutations),
+                    usage: wgpu::BufferUsages::STORAGE,
+                });
+        let offset_buffer = self
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("Perlin offsets"),
+                contents: bytemuck::cast_slice(offsets),
+                usage: wgpu::BufferUsages::STORAGE,
+            });
+        let output_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("GPU noise output"),
+            size: (total * std::mem::size_of::<f32>()) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let readback_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("GPU noise readback"),
+            size: (total * std::mem::size_of::<f32>()) as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let params_buffer = self
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("GPU noise parameters"),
+                contents: bytemuck::bytes_of(&params),
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+        let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("GPU noise bind group"),
+            layout: &self.bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: permutation_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: offset_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: output_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: params_buffer.as_entire_binding(),
+                },
+            ],
+        });
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("GPU noise command encoder"),
+            });
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("GPU noise compute pass"),
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, &bind_group, &[]);
+            pass.dispatch_workgroups(params.total.div_ceil(64), 1, 1);
+        }
+        encoder.copy_buffer_to_buffer(
+            &output_buffer,
+            0,
+            &readback_buffer,
+            0,
+            (total * std::mem::size_of::<f32>()) as u64,
+        );
+        self.queue.submit(Some(encoder.finish()));
+        let slice = readback_buffer.slice(..);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |result| {
+            let _ = sender.send(result);
+        });
+        self.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map_err(|error| format!("GPU readback polling failed: {error}"))?;
+        receiver
+            .recv()
+            .map_err(|error| format!("GPU readback callback failed: {error}"))?
+            .map_err(|error| format!("GPU readback failed: {error}"))?;
+        let mapped = slice
+            .get_mapped_range()
+            .map_err(|error| format!("GPU mapped range failed: {error}"))?;
+        let output = bytemuck::cast_slice::<u8, f32>(&mapped).to_vec();
+        drop(mapped);
+        readback_buffer.unmap();
+        Ok(output)
+    }
+
+    pub(crate) fn generate_octaves(
+        &self,
+        generator: &NoiseGeneratorOctaves,
+        x: f64,
+        y: f64,
+        z: f64,
+        x_size: usize,
+        y_size: usize,
+        z_size: usize,
+        x_scale: f64,
+        y_scale: f64,
+        z_scale: f64,
+        x_spacing: usize,
+        z_spacing: usize,
+        horizontal: bool,
+    ) -> Result<Vec<f64>, String> {
+        let (permutations, offsets) = generator.gpu_f32_parameters();
+        let total = x_size * y_size * z_size;
+        let output = self.generate_noise_field(
+            &permutations,
+            &offsets,
+            Params {
+                base_x: x as f32,
+                base_y: y as f32,
+                base_z: z as f32,
+                x_scale: x_scale as f32,
+                y_scale: y_scale as f32,
+                z_scale: z_scale as f32,
+                x_size: x_size as u32,
+                y_size: y_size as u32,
+                z_size: z_size as u32,
+                x_step: x_spacing as u32,
+                z_step: z_spacing as u32,
+                octave_count: offsets.len() as u32,
+                total: total as u32,
+                horizontal: horizontal as u32,
+            },
+        )?;
+        Ok(output.into_iter().map(f64::from).collect())
+    }
+}
+
+static SHARED_GPU_NOISE_CONTEXT: OnceLock<Option<Arc<GpuNoiseContext>>> = OnceLock::new();
+
+pub(crate) fn shared_gpu_noise_context() -> Option<Arc<GpuNoiseContext>> {
+    SHARED_GPU_NOISE_CONTEXT
+        .get_or_init(|| {
+            let require_hardware = std::env::var_os("SEEDMAP_ALLOW_SOFTWARE_GPU").is_none();
+            GpuNoiseContext::new(require_hardware).ok().map(Arc::new)
+        })
+        .clone()
 }
 
 #[derive(Debug, Clone)]
@@ -220,56 +506,13 @@ pub async fn probe_noise_gpu(seed: i64) -> Result<GpuNoiseReport, String> {
     );
     let cpu_ms = cpu_start.elapsed().as_secs_f64() * 1000.0;
 
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-    let adapter = instance
-        .request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            compatible_surface: None,
-            force_fallback_adapter: false,
-            apply_limit_buckets: false,
-        })
-        .await
-        .map_err(|error| format!("GPU adapter unavailable: {error}"))?;
-    let adapter_name = adapter.get_info().name;
-    let (device, queue) = adapter
-        .request_device(&wgpu::DeviceDescriptor {
-            label: Some("seedmap GPU noise prototype"),
-            required_features: wgpu::Features::empty(),
-            required_limits: wgpu::Limits::default(),
-            default_queue: wgpu::QueueDescriptor::default(),
-            experimental_features: wgpu::ExperimentalFeatures::default(),
-            memory_hints: wgpu::MemoryHints::Performance,
-            trace: wgpu::Trace::Off,
-        })
-        .await
-        .map_err(|error| format!("GPU device unavailable: {error}"))?;
-
     let (permutations, offsets) = cpu_generator.noise_gen1.gpu_f32_parameters();
-    let permutation_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("Perlin permutations"),
-        contents: bytemuck::cast_slice(&permutations),
-        usage: wgpu::BufferUsages::STORAGE,
-    });
-    let offset_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("Perlin offsets"),
-        contents: bytemuck::cast_slice(&offsets),
-        usage: wgpu::BufferUsages::STORAGE,
-    });
-    let output_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("GPU noise output"),
-        size: (total * std::mem::size_of::<f32>()) as u64,
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-        mapped_at_creation: false,
-    });
-    let readback_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("GPU noise readback"),
-        size: (total * std::mem::size_of::<f32>()) as u64,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let params_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("GPU noise parameters"),
-        contents: bytemuck::bytes_of(&Params {
+    let context = GpuNoiseContext::new(false)?;
+    let gpu_start = Instant::now();
+    let gpu_output = context.generate_noise_field(
+        &permutations,
+        &offsets,
+        Params {
             base_x: base_x as f32,
             base_y: 0.0,
             base_z: base_z as f32,
@@ -283,107 +526,9 @@ pub async fn probe_noise_gpu(seed: i64) -> Result<GpuNoiseReport, String> {
             z_step: 1,
             octave_count: offsets.len() as u32,
             total: total as u32,
-        }),
-        usage: wgpu::BufferUsages::UNIFORM,
-    });
-
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("GPU Perlin f32 shader"),
-        source: wgpu::ShaderSource::Wgsl(SHADER.into()),
-    });
-    let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("GPU noise bind group layout"),
-        entries: &[
-            storage_entry(0, true),
-            storage_entry(1, true),
-            storage_entry(2, false),
-            wgpu::BindGroupLayoutEntry {
-                binding: 3,
-                visibility: wgpu::ShaderStages::COMPUTE,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            },
-        ],
-    });
-    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("GPU noise pipeline layout"),
-        bind_group_layouts: &[Some(&bind_group_layout)],
-        immediate_size: 0,
-    });
-    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-        label: Some("GPU Perlin f32 pipeline"),
-        layout: Some(&pipeline_layout),
-        module: &shader,
-        entry_point: Some("main"),
-        compilation_options: wgpu::PipelineCompilationOptions::default(),
-        cache: None,
-    });
-    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("GPU noise bind group"),
-        layout: &bind_group_layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: permutation_buffer.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: offset_buffer.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: output_buffer.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 3,
-                resource: params_buffer.as_entire_binding(),
-            },
-        ],
-    });
-
-    let gpu_start = Instant::now();
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("GPU noise command encoder"),
-    });
-    {
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("GPU noise compute pass"),
-            timestamp_writes: None,
-        });
-        pass.set_pipeline(&pipeline);
-        pass.set_bind_group(0, &bind_group, &[]);
-        pass.dispatch_workgroups((total as u32).div_ceil(64), 1, 1);
-    }
-    encoder.copy_buffer_to_buffer(
-        &output_buffer,
-        0,
-        &readback_buffer,
-        0,
-        (total * std::mem::size_of::<f32>()) as u64,
-    );
-    queue.submit(Some(encoder.finish()));
-    let slice = readback_buffer.slice(..);
-    let (sender, receiver) = std::sync::mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |result| {
-        let _ = sender.send(result);
-    });
-    device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .map_err(|error| format!("GPU readback polling failed: {error}"))?;
-    receiver
-        .recv()
-        .map_err(|error| format!("GPU readback callback failed: {error}"))?
-        .map_err(|error| format!("GPU readback failed: {error}"))?;
-    let mapped = slice
-        .get_mapped_range()
-        .map_err(|error| format!("GPU mapped range failed: {error}"))?;
-    let gpu_output = bytemuck::cast_slice::<u8, f32>(&mapped).to_vec();
-    drop(mapped);
-    readback_buffer.unmap();
+            horizontal: 0,
+        },
+    )?;
     let gpu_ms = gpu_start.elapsed().as_secs_f64() * 1000.0;
 
     let cpu_f32_output = cpu_f32_reference(
@@ -403,6 +548,7 @@ pub async fn probe_noise_gpu(seed: i64) -> Result<GpuNoiseReport, String> {
             z_step: 1,
             octave_count: offsets.len() as u32,
             total: total as u32,
+            horizontal: 0,
         },
     );
     let mut cpu_f32_max_abs_error: f64 = 0.0;
@@ -434,7 +580,7 @@ pub async fn probe_noise_gpu(seed: i64) -> Result<GpuNoiseReport, String> {
     }
 
     Ok(GpuNoiseReport {
-        adapter_name,
+        adapter_name: context.adapter_name().to_string(),
         cpu_ms,
         gpu_ms,
         max_abs_error,
